@@ -9,8 +9,10 @@
 #include "interrupts.h"
 #include "logo.h"
 #include "panic.h"
+#include "heap.h"
 #include "pmm.h"
 #include "serial.h"
+#include "vmm.h"
 #include "shell.h"
 #include "timer.h"
 #include "tinkeros/boot_info.h"
@@ -135,6 +137,8 @@ void kmain(struct boot_info *info) {
     cpu_init();
     gdt_init();
     pmm_init(info);
+    vmm_init(info);
+    heap_init(info);
     interrupts_init();
 
     print_banner();
@@ -172,6 +176,10 @@ void kmain(struct boot_info *info) {
             TIMER_HZ);
     kprintf("Memory     : physical allocator online, %lu MiB free\n",
             (unsigned long)(pmm_free_pages() * PMM_PAGE_SIZE / MIB));
+    kprintf("Heap       : 0x%lx - 0x%lx (%lu MiB)\n",
+            (unsigned long)vmm_heap_base(),
+            (unsigned long)vmm_heap_end(),
+            (unsigned long)((vmm_heap_end() - vmm_heap_base()) / MIB));
     kprintf("\n");
 
     interrupts_enable();

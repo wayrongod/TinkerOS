@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.3.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.3.1-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.3.0)
+## Что уже работает (0.3.1)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -110,7 +110,12 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] PIC remap, PIT на 100 Гц, счётчик тиков и uptime
 - [x] PS/2 клавиатура (scancode set 1), ввод с клавиатуры и serial
 - [x] Физический аллокатор страниц 4 КиБ (bitmap, первые 4 ГиБ)
-- [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `logo`, `pkg`,
+- [x] Виртуальная память: `vmm_map_page`, `vmm_unmap_page`, `vmm_map_range`
+      поверх page tables загрузчика, через HHDM, с `invlpg` и NX
+- [x] Куча ядра: 64 МиБ по адресу `0xffffffff80400000`, `kmalloc`/`kfree`
+      с first-fit free list и объединением блоков
+- [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `heap`, `heaptest`,
+      `logo`, `pkg`,
       `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
 - [x] Tinker-логотип из fastfetch в ядре
 - [x] Panic/halt и намеренный page fault с внятным дампом
@@ -154,8 +159,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.3.0-x86_64.img.xz
-sudo dd if=tinkeros-0.3.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.3.1-x86_64.img.xz
+sudo dd if=tinkeros-0.3.1-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -176,6 +181,8 @@ help       список команд
 info       версия ядра, uptime, память, HHDM
 mem        статистика физического аллокатора
 memtest    выделить, проверить и освободить одну страницу
+heap       статистика кучи ядра (kmalloc/kfree)
+heaptest   проверить kmalloc/kfree
 logo       нарисовать Tinker-логотип
 pkg        list / info NAME / install NAME (пока без хранилища пакетов)
 uptime     время с момента загрузки
@@ -264,6 +271,8 @@ TinkerOS/
 │       ├── timer.c/.h       PIT 100 Гц, ticks, uptime
 │       ├── keyboard.c/.h    PS/2, scancode set 1, ring buffer
 │       ├── pmm.c/.h         bitmap-аллокатор физических страниц
+│       ├── vmm.c/.h         page tables: map/unmap, HHDM, higher-half
+│       ├── heap.c/.h        kmalloc/kfree, free list
 │       ├── shell.c/.h       интерактивный shell
 │       ├── logo.c/.h        Tinker-логотип
 │       ├── version.h        версия ядра
@@ -284,7 +293,8 @@ TinkerOS/
 - Только UEFI x86_64, без BIOS и без ARM.
 - Ранний direct map покрывает первые 64 ГиБ физической памяти.
 - Физический аллокатор управляет только первыми 4 ГиБ.
-- Нет `kmalloc`, map/unmap, W^X и пользовательских адресных пространств.
+- `kmalloc`/`kfree` и `map`/`unmap` готовы; нет guard pages, отдельных
+  адресных пространств и полноценного W^X для кода ядра.
 - Прерывания идут через PIC; APIC/IOAPIC ещё нет.
 - Нет планировщика, драйверов диска и файловой системы.
 - `pkg` — только встроенный список пакетов; ставить пакеты пока некуда.

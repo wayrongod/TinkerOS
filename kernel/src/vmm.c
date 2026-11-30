@@ -1,0 +1,139 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "console.h"
+#include "panic.h"
+#include "pmm.h"
+#include "tinkeros/boot_info.h"
+#include "vmm.h"
+
+#define PTE_PRESENT (1ULL << 0)
+#define PTE_WRITE   (1ULL << 1)
+#define PTE_USER    (1ULL << 2)
+#define PTE_NX      (1ULL << 63)
+#define PTE_ADDR_MASK 0x000ffffffffff000ULL
+
+static uint64_t hhdm_offset;
+static uint64_t cr3_physical;
+
+static uint64_t *table_at(uint64_t physical_address) {
+    return (uint64_t *)(hhdm_offset + physical_address);
+}
+
+void vmm_init(const struct boot_info *info) {
+    hhdm_offset = info->hhdm_offset;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3_physical));
+    cr3_physical &= PTE_ADDR_MASK;
+}
+
+static uint64_t *ensure_table(uint64_t *table, size_t index) {
+    if (table[index] & PTE_PRESENT) {
+        if (table[index] & (1ULL << 7)) {
+            return NULL; /* huge page, not a table */
+        }
+        return table_at(table[index] & PTE_ADDR_MASK);
+    }
+
+    uint64_t physical = pmm_alloc_page();
+    if (physical == 0) {
+        return NULL;
+    }
+    uint64_t *new_table = table_at(physical);
+    memset(new_table, 0, PMM_PAGE_SIZE);
+    table[index] = physical | PTE_PRESENT | PTE_WRITE;
+    return new_table;
+}
+
+bool vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
+                  uint64_t flags) {
+    if ((virtual_address & (PMM_PAGE_SIZE - 1)) != 0) {
+        return false;
+    }
+    if ((physical_address & (PMM_PAGE_SIZE - 1)) != 0) {
+        return false;
+    }
+
+    uint64_t *pml4 = table_at(cr3_physical);
+    size_t i4 = (virtual_address >> 39) & 0x1FF;
+    uint64_t *pdpt = ensure_table(pml4, i4);
+    if (pdpt == NULL) {
+        return false;
+    }
+
+    size_t i3 = (virtual_address >> 30) & 0x1FF;
+    uint64_t *pd = ensure_table(pdpt, i3);
+    if (pd == NULL) {
+        return false;
+    }
+
+    size_t i2 = (virtual_address >> 21) & 0x1FF;
+    uint64_t *pt = ensure_table(pd, i2);
+    if (pt == NULL) {
+        return false;
+    }
+
+    size_t i1 = (virtual_address >> 12) & 0x1FF;
+    pt[i1] = physical_address | (flags & ~PTE_ADDR_MASK) | PTE_PRESENT;
+    __asm__ volatile("invlpg (%0)" :: "r"(virtual_address) : "memory");
+    return true;
+}
+
+void vmm_unmap_page(uint64_t virtual_address) {
+    if ((virtual_address & (PMM_PAGE_SIZE - 1)) != 0) {
+        return;
+    }
+
+    uint64_t *pml4 = table_at(cr3_physical);
+    size_t i4 = (virtual_address >> 39) & 0x1FF;
+    if (!(pml4[i4] & PTE_PRESENT)) {
+        return;
+    }
+    uint64_t *pdpt = table_at(pml4[i4] & PTE_ADDR_MASK);
+    size_t i3 = (virtual_address >> 30) & 0x1FF;
+    if (!(pdpt[i3] & PTE_PRESENT)) {
+        return;
+    }
+    uint64_t *pd = table_at(pdpt[i3] & PTE_ADDR_MASK);
+    size_t i2 = (virtual_address >> 21) & 0x1FF;
+    if (!(pd[i2] & PTE_PRESENT)) {
+        return;
+    }
+    uint64_t *pt = table_at(pd[i2] & PTE_ADDR_MASK);
+    size_t i1 = (virtual_address >> 12) & 0x1FF;
+    pt[i1] = 0;
+    __asm__ volatile("invlpg (%0)" :: "r"(virtual_address) : "memory");
+}
+
+bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
+                   uint64_t page_count, uint64_t flags) {
+    for (uint64_t i = 0; i < page_count; i++) {
+        uint64_t virt = virtual_address + i * PMM_PAGE_SIZE;
+        uint64_t phys = physical_address + i * PMM_PAGE_SIZE;
+        if (!vmm_map_page(virt, phys, flags)) {
+            /* Best effort: unmap what we already mapped. */
+            for (uint64_t j = 0; j < i; j++) {
+                vmm_unmap_page(virtual_address + j * PMM_PAGE_SIZE);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint64_t heap_base_address;
+static uint64_t heap_end_address;
+
+void vmm_set_heap_range(uint64_t base, uint64_t end) {
+    heap_base_address = base;
+    heap_end_address = end;
+}
+
+uint64_t vmm_heap_base(void) {
+    return heap_base_address;
+}
+
+uint64_t vmm_heap_end(void) {
+    return heap_end_address;
+}

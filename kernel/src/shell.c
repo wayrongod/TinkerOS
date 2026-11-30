@@ -6,6 +6,7 @@
 
 #include "console.h"
 #include "gdt.h"
+#include "heap.h"
 #include "interrupts.h"
 #include "io.h"
 #include "keyboard.h"
@@ -16,6 +17,7 @@
 #include "string.h"
 #include "timer.h"
 #include "version.h"
+#include "vmm.h"
 
 #define MIB (1024ull * 1024ull)
 #define SHELL_LINE_SIZE 256
@@ -96,6 +98,8 @@ static void print_help(void) {
     kprintf("  info       kernel and machine summary\n");
     kprintf("  mem        physical memory allocator statistics\n");
     kprintf("  memtest    allocate, test and free one page\n");
+    kprintf("  heap       kernel heap statistics\n");
+    kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
     kprintf("  pkg        package manager commands\n");
     kprintf("  uptime     time since boot\n");
@@ -146,6 +150,72 @@ static void memory_test(void) {
     kprintf("memtest: page 0x%lx OK (HHDM 0x%lx), freed\n",
             (unsigned long)physical,
             (unsigned long)(hhdm_offset + physical));
+}
+
+static void print_heap(void) {
+    uint64_t total = 0;
+    uint64_t used = 0;
+    uint64_t free = 0;
+    uint64_t blocks = 0;
+
+    heap_stats(&total, &used, &free, &blocks);
+
+    kprintf("Kernel heap\n");
+    kprintf("  base:   0x%lx\n", (unsigned long)vmm_heap_base());
+    kprintf("  end:    0x%lx\n", (unsigned long)vmm_heap_end());
+    kprintf("  total:  %lu KiB (%lu bytes)\n",
+            (unsigned long)(total / 1024), (unsigned long)total);
+    kprintf("  used:   %lu KiB (%lu bytes)\n",
+            (unsigned long)(used / 1024), (unsigned long)used);
+    kprintf("  free:   %lu KiB (%lu bytes)\n",
+            (unsigned long)(free / 1024), (unsigned long)free);
+    kprintf("  blocks: %lu\n", (unsigned long)blocks);
+}
+
+static void heap_test(void) {
+    void *a = kmalloc(64);
+    void *b = kmalloc(1024);
+    void *c = kmalloc(4096);
+
+    if (a == NULL || b == NULL || c == NULL) {
+        kprintf("heaptest: allocation failed\n");
+        kfree(a);
+        kfree(b);
+        kfree(c);
+        return;
+    }
+
+    memset(a, 0x11, 64);
+    memset(b, 0x22, 1024);
+    memset(c, 0x33, 4096);
+
+    if (((unsigned char *)a)[0] != 0x11 ||
+        ((unsigned char *)b)[1023] != 0x22 ||
+        ((unsigned char *)c)[4095] != 0x33) {
+        kprintf("heaptest: memory corruption\n");
+        kfree(a);
+        kfree(b);
+        kfree(c);
+        return;
+    }
+
+    uint64_t used_before = 0;
+    heap_stats(NULL, &used_before, NULL, NULL);
+
+    kfree(b);
+    kfree(a);
+    kfree(c);
+
+    uint64_t used_after = 0;
+    heap_stats(NULL, &used_after, NULL, NULL);
+
+    if (used_after != 0) {
+        kprintf("heaptest: leak, %lu bytes still used\n",
+                (unsigned long)used_after);
+        return;
+    }
+
+    kprintf("heaptest: 3 allocations, writes and frees OK\n");
 }
 
 static void trigger_fault(void) {
@@ -243,6 +313,10 @@ static void execute_command(char *line) {
         print_memory();
     } else if (strcmp(command, "memtest") == 0) {
         memory_test();
+    } else if (strcmp(command, "heap") == 0) {
+        print_heap();
+    } else if (strcmp(command, "heaptest") == 0) {
+        heap_test();
     } else if (strcmp(command, "logo") == 0) {
         logo_draw();
     } else if (strcmp(command, "pkg") == 0) {

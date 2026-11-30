@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+
+- Guard pages, stack canaries and per-process address spaces.
+- PCI + ATA/AHCI block driver, filesystem and VFS.
+- Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
+
+## [0.3.1] - 2026-12-01
+
 ### Added
 
 - `archive/pre-git/`: recovered 0.1.0/0.2.0 boot logs, the 0.2.0 framebuffer
@@ -16,12 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   branches and tags, `BUILD-INFO.txt` and a combined `SHA256SUMS`.
 - `make backup` and `scripts/package-release.sh` for building the complete
   backup set locally.
-
-### Planned
-
-- `kmalloc`/`kfree`, map/unmap and W^X to finish the memory milestone.
-- PCI + ATA/AHCI block driver, filesystem and VFS.
-- Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
+- Virtual memory manager: `vmm_map_page`, `vmm_unmap_page` and
+  `vmm_map_range` walk and extend the loader's page tables through the HHDM,
+  with `invlpg` and NX support.
+- Kernel heap: 64 MiB mapped at `0xffffffff80400000`, `kmalloc`/`kfree`
+  with a coalescing first-fit free list and 16-byte alignment.
+- Shell commands `heap` and `heaptest`; `mem` now shows heap usage in pages.
+- Boot banner prints the heap range.
 
 ## [0.3.0] - 2026-12-01
 
@@ -81,5 +90,6 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/wayrongod/TinkerOS/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wayrongod/TinkerOS/releases/tag/v0.3.0
