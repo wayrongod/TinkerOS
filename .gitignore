@@ -1,0 +1,7 @@
+build/
+vendor/
+*.img
+*.iso
+*.hdd
+*.efi
+compile_commands.json

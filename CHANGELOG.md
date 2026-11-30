@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to TinkerOS are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Planned
+
+- `kmalloc`/`kfree`, map/unmap and W^X to finish the memory milestone.
+- PCI + ATA/AHCI block driver, filesystem and VFS.
+- Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
+
+## [0.3.0] - 2026-12-01
+
+First public release: a self-contained UEFI-booted core kernel with an
+interactive shell, interrupts and a physical page allocator.
+
+### Added
+
+- Own GDT, TSS and a dedicated kernel stack.
+- IDT with 256 vectors and exception handlers that dump the vector, error
+  code, `CR2`, RIP/CS/RFLAGS/RSP/SS and all general-purpose registers.
+- PIC remap to `0x20`/`0x28`, PIT at 100 Hz, tick counter and uptime.
+- PS/2 keyboard driver (scancode set 1) with Shift and Caps Lock, plus
+  serial input on COM1; both feed the same shell.
+- Physical page allocator (4 KiB bitmap) covering the first 4 GiB, with
+  `mem` and `memtest` shell commands.
+- Interactive kernel shell with `help`, `info`, `mem`, `memtest`, `logo`,
+  `pkg`, `uptime`, `echo`, `clear`, `fault`, `reboot` and `halt`.
+- Tinker ASCII logo from fastfetch embedded in the kernel.
+- Deliberate `fault` command that triggers a real page fault to exercise the
+  exception path end to end.
+- `VERSION` file as the single source of truth for the kernel, loader and
+  release artifacts.
+- Release pipeline: `make dist`, `scripts/release.sh`, changelog notes and a
+  GitHub Actions workflow that publishes tagged builds.
+
+### Verified
+
+- Self-written `BOOTX64.EFI` loads `KERNEL.ELF` from the FAT32 ESP, builds
+  identity/HHDM/kernel page tables, calls `ExitBootServices` and jumps to the
+  higher-half kernel at `0xffffffff80000000`.
+- Boot in QEMU/OVMF with a 1280x800 GOP framebuffer: Tinker logo, memory map,
+  device summary and `tinker@tinkeros:/#` prompt.
+- Page fault dump reports vector 14, error code `0x2` and the correct `CR2`.
+- Keyboard input through QMP `sendkey` and serial input through a Unix socket.
+- `reboot` resets the machine through the 8042 controller; `halt` stops the CPU.
+- Framebuffer text is not mirrored and every glyph of the logo decodes with
+  zero unknown cells against `font8x8_basic`.
+
+### Changed
+
+- `pmm_total_pages()` now reports usable RAM instead of the full 4 GiB range,
+  so `mem` no longer overstates memory usage.
+- Memory-map totals are clamped to the highest usable RAM address, so MMIO
+  regions no longer show up as tens of gigabytes of "reserved" memory.
+- Version unified to 0.3.0 across the Makefile, loader and kernel.
+
+### Fixed
+
+- Framebuffer font rendering was horizontally mirrored; glyph columns are now
+  read LSB-first.
+
+## [0.2.0]
+
+Internal milestone, not published as a release: the boot path became fully
+self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
+moved to the higher half, and the first framebuffer console, `kprintf`,
+GPT/ESP image builder and QEMU run targets appeared.
+
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wayrongod/TinkerOS/releases/tag/v0.3.0

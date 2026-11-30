@@ -1,0 +1,216 @@
+# Архитектура TinkerOS
+
+## Поток загрузки
+
+```
+UEFI firmware
+    │
+    │  ищет /EFI/BOOT/BOOTX64.EFI на FAT32 ESP
+    ▼
+BOOTX64.EFI (наш загрузчик)
+    │  UEFI Simple File System: читает /EFI/TINKEROS/KERNEL.ELF
+    │  разбирает ELF64, копирует PT_LOAD в физическую память
+    │  GOP: выбирает 1280x800 и заполняет boot_framebuffer
+    │  строит PML4/PDPT/PD и маппит identity, HHDM и ядро
+    │  GetMemoryMap + ExitBootServices
+    │  CR3 = наши page tables, свой стек
+    ▼
+kmain(struct boot_info *)  (0xffffffff80000000 + смещение)
+    │
+    ├─ console_init(info) → serial_init() + fb_init(info)
+    ├─ проверка magic/version
+    ├─ cpu_init() (CPUID)
+    ├─ gdt_init() → своя GDT, TSS, kernel stack
+    ├─ pmm_init(info) → bitmap физических страниц
+    ├─ interrupts_init() → IDT, PIC remap, PIT 100 Гц, PS/2
+    ├─ баннер, карта памяти, статистика
+    ├─ interrupts_enable() (sti)
+    └─ shell_run() — интерактивный shell, ждёт ввод в hlt
+```
+
+Загрузчик и ядро не linked вместе. Контракт — `include/tinkeros/boot_info.h`.
+Ядро ничего не знает про UEFI: после `ExitBootServices` оно получает
+обычную C-структуру и обычную физическую память.
+
+## Загрузчик
+
+`BOOTX64.EFI` — PE32+ EFI application, собранный нашим GCC и `ld -m
+i386pep`. Он не использует `gnu-efi`, EDK2 headers или libc. В нём есть
+только минимальные определения нужных UEFI-протоколов.
+
+Что делает `loader/main.c`:
+
+1. Инициализирует COM1 и печатает диагностику.
+2. Через `EFI_LOADED_IMAGE_PROTOCOL` находит устройство, с которого
+   загружен, и открывает на нём `EFI/TINKEROS/KERNEL.ELF`.
+3. Читает файл целиком через `EFI_FILE_PROTOCOL`.
+4. Проверяет ELF64: `ET_EXEC`, `EM_X86_64`, program headers.
+5. Считает диапазон `PT_LOAD`, выделяет непрерывные страницы ниже 4 ГиБ,
+   выравнивает физическую базу на 2 МиБ, обнуляет регион и копирует
+   `p_filesz` байт каждого сегмента. `.bss` получается нулевым.
+6. Через GOP выбирает режим 1280×800 (или 1024×768/800×600), заполняет
+   `boot_framebuffer`; адрес framebuffer задаётся как `HHDM + physical`.
+7. Выделяет пул page tables и строит:
+   - identity map первых 64 ГиБ;
+   - HHDM на `0xffff800000000000` для первых 64 ГиБ;
+   - маппинг ядра по его фиксированному higher-half адресу.
+8. Заполняет `boot_info`: magic/version, память, framebuffer, RSDP,
+   физическую/виртуальную базу ядра, имя и версию загрузчика.
+9. Вызывает `GetMemoryMap` и `ExitBootServices` (с retry по map key).
+10. Делает `cli`, переключает `CR3`, ставит свой стек и прыгает в
+    `kernel_entry` с `boot_info` в `RDI`.
+
+Ошибки до `ExitBootServices` печатаются в serial и UEFI ConOut. После
+выхода из boot services UEFI больше не вызывается.
+
+## Адресное пространство
+
+| Диапазон | Назначение |
+|---|---|
+| `0x0000000000000000` … `0x0000001000000000` | identity map первых 64 ГиБ |
+| `0xffff800000000000` … `0xffff801000000000` | HHDM: физическая память |
+| `0xffffffff80000000` | начало образа ядра (higher half) |
+| `0xffffffff80000000` | `.text` (RX) |
+| далее по страницам | `.rodata` (R), `.data/.bss` (RW) |
+| `HHDM + framebuffer_phys` | MMIO framebuffer |
+
+Ядро слинковано как `ET_EXEC` по фиксированному адресу, без релокаций.
+Загрузчик копирует сегменты в физическую память и мапит их на те же
+виртуальные адреса. Kernel entry передаётся из ELF, а не угадывается.
+
+Page tables используют 2 МиБ huge pages. Для framebuffer-диапазона
+выставляются `PCD|PWT` в identity и HHDM отображениях, чтобы MMIO не
+попадал в write-back cache.
+
+## `struct boot_info`
+
+Главные поля:
+
+- `magic`, `version`, `header_size` — проверка контракта.
+- `memory_map[]` — карта UEFI в терминах TinkerOS (usable, reserved,
+  ACPI, bootloader, kernel, framebuffer).
+- `hhdm_offset` — база HHDM.
+- `framebuffer` — адрес, размеры, pitch, bpp и маски каналов.
+- `kernel_entry`, `kernel_physical_base`, `kernel_virtual_base`,
+  `kernel_size`.
+- `loader_physical_base`, `loader_size`, `loader_name`, `loader_version`.
+- `rsdp_address` — физический адрес ACPI RSDP, если найден.
+
+Загрузчик больше ничего не обещает: всё остальное ядро строит само.
+
+## GDT, TSS и стек ядра
+
+`gdt.c` собирает плоскую 64-битную модель:
+
+| Селектор | Назначение |
+|---|---|
+| `0x00` | null |
+| `0x08` | kernel code, DPL 0 |
+| `0x10` | kernel data, DPL 0 |
+| `0x18` | TSS (16 байт, 64-битный дескриптор) |
+
+TSS нужен для `RSP0`: когда в будущем появится ring 3, CPU будет
+переключать стек на это значение при входе в ядро.
+`gdt_set_kernel_stack()` уже позволяет задать его. Сейчас ядро работает
+на стеке, который выделил загрузчик.
+
+## IDT, исключения и прерывания
+
+- IDT — 256 записей, interrupt gate (`0x8e`).
+- Векторы 0–31 — исключения CPU; 32–47 — IRQ после remap PIC на
+  `0x20`/`0x28`; 48–255 — заглушка `isr_unknown`.
+- Все stubs лежат в `isr.S`. Для векторов с error code CPU уже положил
+  его на стек, для остальных stub кладёт ноль.
+- `struct interrupt_frame` повторяет порядок push: r15…rax, vector,
+  error, rip, cs, rflags, rsp, ss.
+- При исключении `dump_exception()` печатает вектор, имя, error code,
+  `CR2` для page fault, RIP/CS/RFLAGS/RSP/SS и все GPR, затем `hcf()`.
+- IRQ0 — PIT, IRQ1 — PS/2 клавиатура, IRQ2 — cascade. PIC маскируется
+  на всё, кроме этих линий.
+- PIT программируется на 100 Гц; `timer_ticks()` и
+  `timer_uptime_seconds()` читают счётчик.
+- Обработчик IRQ обязан отправить EOI; сейчас всё выполняется на одном
+  CPU с выключенными во время инициализации прерываниями, блокировок нет.
+- `fault` в shell намеренно пишет в незамапленный адрес, чтобы проверить
+  весь путь: IDT → stub → дамп → halt.
+
+## Физическая память
+
+`pmm.c` — bitmap на первые 4 ГиБ (1 048 576 страниц по 4 КиБ, 128 КиБ
+bitmap). При инициализации:
+
+1. Все страницы помечаются занятыми.
+2. Страницы из регионов `BOOT_MEMORY_USABLE` помечаются свободными.
+3. Первый 1 МиБ резервируется под firmware/BDA/VGA.
+4. `pmm_alloc_page()` ищет свободную страницу от `search_hint`, при
+   необходимости делает один оборот.
+5. `pmm_free_page()` проверяет выравнивание и диапазон.
+
+`pmm_total_pages()` возвращает число реально доступных страниц из карты
+памяти, а не весь 4-гибибайтный диапазон, поэтому `mem` показывает
+настоящий объём RAM. Доступ к физической странице идёт через HHDM:
+`hhdm_offset + physical`.
+
+Виртуального аллокатора, `kmalloc`, map/unmap и W^X пока нет — это
+следующий шаг вехи памяти.
+
+## Консоль, serial и ввод
+
+`console.c` — единая точка вывода: каждый символ уходит и в COM1, и в
+framebuffer. `kprintf` поддерживает `%s %c %d %i %u %x %X %p`, включая
+`%l` и `%z`. Framebuffer-консоль использует шрифт 8×8 с масштабом 2×,
+хранит курсор в знакоместах и при переполнении сдвигает изображение
+вверх на одну строку.
+
+`serial.c` умеет и передавать, и принимать байты. `serial_trygetc()`
+не блокирует. `keyboard.c` переводит scancode set 1 в ASCII, держит
+Shift/Caps Lock и складывает символы в ring buffer; IRQ1 только
+забирает байт из 8042 и будит shell.
+
+`shell.c` ждёт символ из клавиатуры или serial, а если ввода нет —
+выполняет `sti; hlt`. Поэтому в простое CPU не крутится в busy-loop.
+Ввод с клавиатуры и serial равноправен: можно работать и в окне QEMU,
+и в headless-терминале.
+
+## Модули ядра
+
+- `main.c` — `kmain`, приём `boot_info`, инициализация и вход в shell.
+- `console.c` — единая точка вывода: serial + framebuffer.
+- `serial.c` — UART 16550, COM1, TX polling и RX polling.
+- `fb.c` — framebuffer-консоль: шрифт 8x8, масштаб 2x, скроллинг.
+- `gdt.c` / `gdt_flush.S` — GDT, TSS и загрузка регистров.
+- `interrupts.c` / `isr.S` — IDT, PIC, PIT, исключения, IRQ dispatch.
+- `timer.c` — тики PIT и uptime.
+- `keyboard.c` — PS/2, set 1, ring buffer.
+- `pmm.c` — bitmap-аллокатор физических страниц.
+- `shell.c` — командный интерпретатор и встроенные команды.
+- `logo.c` — Tinker-логотип из fastfetch.
+- `cpu.c` — CPUID: vendor и brand.
+- `panic.c` — `panic()` с сообщением и `hcf()`.
+- `string.c` — минимальный libc для freestanding-кода.
+
+## Соглашения
+
+- Никаких стандартных библиотек и системных вызовов хоста.
+- Ядро: `-ffreestanding`, `-mcmodel=kernel`, `-mno-red-zone`.
+- Загрузчик: `-ffreestanding`, `-fshort-wchar`, `-mno-red-zone`,
+  PE32+ target `i386pep`.
+- FPU/SIMD пока запрещены (`-mno-sse`, `-mno-80387`): их надо
+  сохранять/восстанавливать при переключении задач.
+- Вывод только через `kprintf`/`console_*`, чтобы serial и экран не
+  расходились.
+- Загрузчик не вызывает UEFI после `ExitBootServices`.
+- Прерывания выключены на время инициализации и включаются перед shell.
+
+## Ограничения и следующий шаг
+
+- identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
+- Page tables пока без W^X и без user-бита.
+- Нет `kmalloc`, map/unmap и отдельных адресных пространств.
+- PIC вместо APIC/IOAPIC; SMP нет.
+- Нет драйвера диска, файловой системы и планировщика.
+- Secure Boot не поддерживается: загрузчик не подписан.
+
+Следующий шаг: завершить веху памяти (`kmalloc`, map/unmap, W^X), затем
+PCI + ATA/AHCI и файловая система. После этого можно делать установщик,
+`tinkpkg` с настоящим хранилищем пакетов, ring 3 и framebuffer GUI.

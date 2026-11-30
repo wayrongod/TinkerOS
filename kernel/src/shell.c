@@ -1,0 +1,315 @@
+#include "shell.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "console.h"
+#include "gdt.h"
+#include "interrupts.h"
+#include "io.h"
+#include "keyboard.h"
+#include "logo.h"
+#include "panic.h"
+#include "pmm.h"
+#include "serial.h"
+#include "string.h"
+#include "timer.h"
+#include "version.h"
+
+#define MIB (1024ull * 1024ull)
+#define SHELL_LINE_SIZE 256
+
+static uint64_t hhdm_offset;
+
+struct package_info {
+    const char *name;
+    const char *version;
+    const char *description;
+};
+
+static const struct package_info builtin_packages[] = {
+    { "base",    "1.0.0", "TinkerOS filesystem hierarchy and init files" },
+    { "kernel",  TINKEROS_VERSION, "TinkerOS x86_64 kernel and modules" },
+    { "tinksh",  "0.1.0", "TinkerOS command shell" },
+    { "tinkpkg", "0.1.0", "TinkerOS package manager (early prototype)" },
+};
+
+static int read_character(void) {
+    for (;;) {
+        int character = keyboard_getchar();
+        if (character >= 0) {
+            return character;
+        }
+
+        character = serial_trygetc();
+        if (character >= 0) {
+            return character;
+        }
+
+        __asm__ volatile("sti; hlt" : : : "memory");
+    }
+}
+
+static char *next_argument(char **cursor) {
+    char *p = *cursor;
+
+    while (*p == ' ') {
+        p++;
+    }
+
+    if (*p == '\0') {
+        *cursor = p;
+        return NULL;
+    }
+
+    char *argument = p;
+    while (*p != '\0' && *p != ' ') {
+        p++;
+    }
+    if (*p != '\0') {
+        *p = '\0';
+        p++;
+    }
+
+    *cursor = p;
+    return argument;
+}
+
+static void reboot(void) {
+    interrupts_disable();
+
+    for (unsigned int i = 0; i < 100000; i++) {
+        if ((inb(0x64) & 0x02) == 0) {
+            break;
+        }
+        io_wait();
+    }
+
+    outb(0x64, 0xfe);
+    hcf();
+}
+
+static void print_help(void) {
+    kprintf("Commands:\n");
+    kprintf("  help       this message\n");
+    kprintf("  info       kernel and machine summary\n");
+    kprintf("  mem        physical memory allocator statistics\n");
+    kprintf("  memtest    allocate, test and free one page\n");
+    kprintf("  logo       draw the Tinker mascot\n");
+    kprintf("  pkg        package manager commands\n");
+    kprintf("  uptime     time since boot\n");
+    kprintf("  echo TEXT  print TEXT\n");
+    kprintf("  clear      clear the screen\n");
+    kprintf("  fault      trigger a CPU page fault (debug)\n");
+    kprintf("  reboot     reset the machine\n");
+    kprintf("  halt       stop the CPU\n");
+}
+
+static void print_memory(void) {
+    uint64_t total = pmm_total_pages();
+    uint64_t free_count = pmm_free_pages();
+
+    kprintf("Physical memory (allocator covers the first 4096 MiB)\n");
+    kprintf("  total: %lu MiB (%lu pages)\n",
+            (unsigned long)(total * PMM_PAGE_SIZE / MIB),
+            (unsigned long)total);
+    kprintf("  free:  %lu MiB (%lu pages)\n",
+            (unsigned long)(free_count * PMM_PAGE_SIZE / MIB),
+            (unsigned long)free_count);
+    kprintf("  used:  %lu MiB (%lu pages)\n",
+            (unsigned long)((total - free_count) * PMM_PAGE_SIZE / MIB),
+            (unsigned long)(total - free_count));
+}
+
+static void memory_test(void) {
+    uint64_t physical = pmm_alloc_page();
+    if (physical == 0) {
+        kprintf("memtest: out of physical memory\n");
+        return;
+    }
+
+    uint8_t *page = (uint8_t *)(uintptr_t)(hhdm_offset + physical);
+    for (size_t i = 0; i < PMM_PAGE_SIZE; i++) {
+        page[i] = (uint8_t)(0xa5u ^ (uint8_t)i);
+    }
+
+    for (size_t i = 0; i < PMM_PAGE_SIZE; i++) {
+        if (page[i] != (uint8_t)(0xa5u ^ (uint8_t)i)) {
+            kprintf("memtest: mismatch at offset %lu\n", (unsigned long)i);
+            pmm_free_page(physical);
+            return;
+        }
+    }
+
+    pmm_free_page(physical);
+    kprintf("memtest: page 0x%lx OK (HHDM 0x%lx), freed\n",
+            (unsigned long)physical,
+            (unsigned long)(hhdm_offset + physical));
+}
+
+static void trigger_fault(void) {
+    kprintf("fault: writing to an unmapped address to exercise the exception handler\n");
+    /* Low memory, the HHDM and the kernel image are all mapped; this is not. */
+    volatile uintptr_t address = 0xffffffffb0000000ull;
+    *(volatile unsigned long *)address = 0xdeadbeef;
+    kprintf("fault: unreachable\n");
+}
+
+static void print_info(void) {
+    kprintf("TinkerOS %s\n", TINKEROS_VERSION);
+    kprintf("  kernel: higher-half x86_64, own UEFI boot path\n");
+    kprintf("  uptime: %lu s (%lu ticks at %u Hz)\n",
+            (unsigned long)timer_uptime_seconds(),
+            (unsigned long)timer_ticks(),
+            TIMER_HZ);
+    kprintf("  HHDM:   0x%lx\n", (unsigned long)hhdm_offset);
+    print_memory();
+    kprintf("  pkg:    built-in package list only, no package store yet\n");
+}
+
+static void package_command(char *arguments) {
+    char *subcommand = next_argument(&arguments);
+
+    if (subcommand == NULL || strcmp(subcommand, "list") == 0) {
+        kprintf("Name / version / description\n");
+        for (size_t i = 0;
+             i < sizeof(builtin_packages) / sizeof(builtin_packages[0]);
+             i++) {
+            kprintf("  %s %s - %s\n",
+                    builtin_packages[i].name,
+                    builtin_packages[i].version,
+                    builtin_packages[i].description);
+        }
+        return;
+    }
+
+    if (strcmp(subcommand, "info") == 0) {
+        char *name = next_argument(&arguments);
+        if (name == NULL) {
+            kprintf("usage: pkg info NAME\n");
+            return;
+        }
+
+        for (size_t i = 0;
+             i < sizeof(builtin_packages) / sizeof(builtin_packages[0]);
+             i++) {
+            if (strcmp(name, builtin_packages[i].name) == 0) {
+                kprintf("Name:        %s\n", builtin_packages[i].name);
+                kprintf("Version:     %s\n", builtin_packages[i].version);
+                kprintf("Description: %s\n", builtin_packages[i].description);
+                return;
+            }
+        }
+
+        kprintf("pkg: package '%s' not found\n", name);
+        return;
+    }
+
+    if (strcmp(subcommand, "install") == 0) {
+        char *name = next_argument(&arguments);
+        if (name == NULL) {
+            kprintf("usage: pkg install NAME\n");
+            return;
+        }
+
+        kprintf("pkg: package store is not mounted yet.\n");
+        kprintf("pkg: '%s' will be installable after the block driver,\n", name);
+        kprintf("pkg: filesystem and user-space package tools are finished.\n");
+        return;
+    }
+
+    if (strcmp(subcommand, "help") == 0) {
+        kprintf("usage: pkg [list | info NAME | install NAME]\n");
+        return;
+    }
+
+    kprintf("pkg: unknown subcommand '%s'\n", subcommand);
+}
+
+static void execute_command(char *line) {
+    char *cursor = line;
+    char *command = next_argument(&cursor);
+
+    if (command == NULL) {
+        return;
+    }
+
+    if (strcmp(command, "help") == 0) {
+        print_help();
+    } else if (strcmp(command, "info") == 0) {
+        print_info();
+    } else if (strcmp(command, "mem") == 0) {
+        print_memory();
+    } else if (strcmp(command, "memtest") == 0) {
+        memory_test();
+    } else if (strcmp(command, "logo") == 0) {
+        logo_draw();
+    } else if (strcmp(command, "pkg") == 0) {
+        package_command(cursor);
+    } else if (strcmp(command, "uptime") == 0) {
+        kprintf("up %lu s (%lu ticks)\n",
+                (unsigned long)timer_uptime_seconds(),
+                (unsigned long)timer_ticks());
+    } else if (strcmp(command, "echo") == 0) {
+        kprintf("%s\n", cursor);
+    } else if (strcmp(command, "clear") == 0) {
+        console_clear();
+    } else if (strcmp(command, "fault") == 0) {
+        trigger_fault();
+    } else if (strcmp(command, "reboot") == 0) {
+        kprintf("rebooting...\n");
+        reboot();
+    } else if (strcmp(command, "halt") == 0
+            || strcmp(command, "poweroff") == 0) {
+        kprintf("system halted\n");
+        hcf();
+    } else {
+        kprintf("tinksh: command not found: %s\n", command);
+    }
+}
+
+void shell_init(const struct boot_info *info) {
+    hhdm_offset = info->hhdm_offset;
+}
+
+void shell_run(void) {
+    char line[SHELL_LINE_SIZE];
+
+    kprintf("TinkerOS interactive shell. Type 'help' for commands.\n");
+
+    for (;;) {
+        kprintf("tinker@tinkeros:/# ");
+
+        size_t length = 0;
+        for (;;) {
+            int character = read_character();
+
+            if (character == '\r') {
+                continue;
+            }
+
+            if (character == '\n') {
+                kprintf("\n");
+                line[length] = '\0';
+                break;
+            }
+
+            if (character == '\b' || character == 127) {
+                if (length > 0) {
+                    length--;
+                    kprintf("\b \b");
+                }
+                continue;
+            }
+
+            if (character >= 32 && character < 127
+             && length + 1 < sizeof(line)) {
+                line[length++] = (char)character;
+                kprintf("%c", (char)character);
+            }
+        }
+
+        execute_command(line);
+    }
+}

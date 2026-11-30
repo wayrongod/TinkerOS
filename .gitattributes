@@ -1,0 +1,7 @@
+# Keep diffs useful for the documentation assets.
+*.png binary
+*.ppm binary
+*.img binary
+*.xz binary
+*.elf binary
+*.EFI binary

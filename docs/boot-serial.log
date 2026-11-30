@@ -1,0 +1,76 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU HARDDISK QM00001 " from PciRoot(0x0)/Pci(0x1F,0x2)/Sata(0x0,0xFFFF,0x0)
+
+TinkerOS UEFI loader 0.3.0
+opening kernel file
+GOP: 1280x800
+kernel: 0xffffffff80001640 -> 0x000000001da00000
+page tables: 133 pages
+leaving UEFI boot services
+                                            
+                                            
+                      __                    
+   _           __    a@P                    
+  g@@5=y      a@@@@ yg@@_ yyyyy             
+ g@A@y Qg_yy_y@@F Bg@~~~@y@~@@@L            
+4@@@@@L5@A@@@@@    7@yyg@F~ ^@@@            
+ 4@@@Ey@~           u@@W@,    ~@@___        
+  "~~~~           yy_0y@E~     R@@@@@gmPHg_ 
+               _a@@@@@@@@@y       `@@@@@@@@P
+               4@@@@@@@@@@@@       @@@@@@@@@
+            _y@@@@@@@@@@@@@@yy     ~@@@@@@F 
+           u@@@@F~@@@@@@@@@@@@      "PFTF"  
+           a@M~    @@@@@E@@@@@              
+           ``     g@@@@@"R@@@               
+                 a@@@@@@@L   `              
+                 a@@- `@@g                  
+                 `@@   ~@@                  
+                u@@F   a@@M                 
+                        `                   
+                                            
+                                            
+
+  TinkerOS 0.3.0 - a small x86_64 operating system
+  ==================================================
+
+Bootloader : TinkerOS UEFI 0.3.0
+Firmware   : EFI64
+CPU vendor : AuthenticAMD
+CPU model  : QEMU Virtual CPU version 2.5+
+Display    : 1280x800 framebuffer
+HHDM base  : 0xffff800000000000
+Kernel     : virtual 0xffffffff80000000, physical 0x1da00000, 2048 KiB
+ACPI RSDP  : 0x1fecf014
+Memory map: 100 regions, 502 MiB usable RAM
+  usable: 502 MiB
+  reserved: 3 MiB
+  ACPI reclaimable: 1 MiB
+  ACPI NVS: 2 MiB
+  bootloader: 1 MiB
+  kernel: 5 MiB
+Interrupts : GDT, TSS, IDT, PIC, PIT 100 Hz, PS/2 keyboard
+Memory     : physical allocator online, 501 MiB free
+
+TinkerOS interactive shell. Type 'help' for commands.
+tinker@tinkeros:/# help
+Commands:
+  help       this message
+  info       kernel and machine summary
+  mem        physical memory allocator statistics
+  memtest    allocate, test and free one page
+  logo       draw the Tinker mascot
+  pkg        package manager commands
+  uptime     time since boot
+  echo TEXT  print TEXT
+  clear      clear the screen
+  fault      trigger a CPU page fault (debug)
+  reboot     reset the machine
+  halt       stop the CPU
+tinker@tinkeros:/# mem
+Physical memory (allocator covers the first 4096 MiB)
+  total: 501 MiB (128419 pages)
+  free:  501 MiB (128259 pages)
+  used:  0 MiB (160 pages)
+tinker@tinkeros:/# uptime
+up 2 s (268 ticks)
+tinker@tinkeros:/# 
