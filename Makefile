@@ -9,6 +9,7 @@
 #   make loader      - build only BOOTX64.EFI
 #   make image       - build build/tinkeros.img
 #   make dist        - build versioned release artifacts in build/dist
+#   make backup      - dist plus source tarball, git bundle and checksums
 #   make run         - boot the image in QEMU with OVMF and a window
 #   make run-headless - boot with serial output only
 
@@ -99,7 +100,7 @@ LOADER_OBJECTS := \
     $(patsubst loader/%.S,$(LOADER_OBJ_DIR)/%.S.o,$(LOADER_S_SOURCES))
 LOADER_DEPS := $(LOADER_OBJECTS:.o=.d)
 
-.PHONY: all kernel loader image dist ovmf run run-headless run-uefi run-uefi-headless clean distclean help
+.PHONY: all kernel loader image dist backup ovmf run run-headless run-uefi run-uefi-headless clean distclean help
 
 all: image
 
@@ -174,6 +175,12 @@ dist: $(IMAGE)
 	@echo "  DIST    $(DIST_DIR)"
 	@ls -lh $(DIST_DIR)
 
+backup: dist
+	@command -v git >/dev/null 2>&1 || { \
+		echo "error: git not found, cannot create the source bundle"; \
+		exit 1; }
+	scripts/package-release.sh HEAD
+
 $(OVMF_TARBALL):
 	@mkdir -p vendor
 	curl -fL --retry 3 -o $@ $(OVMF_URL)
@@ -228,6 +235,7 @@ help:
 	@echo "  make loader      build BOOTX64.EFI only"
 	@echo "  make image       build build/tinkeros.img"
 	@echo "  make dist        build versioned release artifacts in build/dist"
+	@echo "  make backup      dist + source tarball + git bundle + checksums"
 	@echo "  make run         boot the image in QEMU (UEFI/OVMF, window)"
 	@echo "  make run-headless boot the image in QEMU (UEFI/OVMF, serial only)"
 	@echo "  make clean       remove build artifacts"

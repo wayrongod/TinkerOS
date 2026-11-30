@@ -1,0 +1,23 @@
+
+  TinkerOS 0.1.0
+  ==============================
+  a small x86_64 operating system
+
+Bootloader : Limine 12.11.3
+Firmware   : x86 BIOS
+CPU vendor : AuthenticAMD
+CPU model  : QEMU Virtual CPU version 2.5+
+Display    : 1280x800 framebuffer
+HHDM base  : 0xffff800000000000
+Memory map: 20 regions, 14596 MiB addressable
+  usable: 2047 MiB
+  reserved: 12545 MiB
+  bootloader reclaimable: 2 MiB
+  kernel and modules: 1 MiB
+  framebuffer: 4 MiB
+  reserved (mapped): 1 MiB
+
+Kernel is alive. Serial console is on COM1 at 115200 8N1.
+No scheduler yet, so the CPU is being halted.
+Next milestone: GDT, IDT and interrupt handling.
+qemu-system-x86_64: terminating on signal 15 from pid 9535 (timeout)

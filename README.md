@@ -36,6 +36,9 @@ UEFI-загрузчиком. Виден Tinker-логотип, карта пам
 | `tinkeros-X.Y.Z-x86_64.img.xz` | загрузочный GPT-образ с FAT32 ESP (UEFI) |
 | `tinkeros-X.Y.Z-x86_64.elf` | ELF-ядро для отладки и инспекции |
 | `tinkeros-X.Y.Z-x86_64-BOOTX64.EFI` | отдельный UEFI-загрузчик |
+| `tinkeros-X.Y.Z-source.tar.gz` | полный исходный код на момент релиза |
+| `tinkeros-X.Y.Z.bundle` | git bundle со всей историей и тегами |
+| `BUILD-INFO.txt` | коммит, дата сборки и версии компилятора/линкера |
 | `SHA256SUMS` | контрольные суммы всех файлов |
 
 ```bash
@@ -58,6 +61,37 @@ qemu-system-x86_64 -M q35 -m 2G \
   -drive file=tinkeros-0.3.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
+
+## Бэкап и восстановление
+
+Каждый релиз — это не только образ, но и полный снимок проекта:
+
+- `tinkeros-X.Y.Z-source.tar.gz` — исходники на теге без git-истории;
+- `tinkeros-X.Y.Z.bundle` — git bundle со всеми ветками и тегами;
+- `BUILD-INFO.txt` — точный коммит, дата и toolchain;
+- `SHA256SUMS` — контрольные суммы всех вложений.
+
+Любую версию можно восстановить без доступа к GitHub:
+
+```bash
+git clone tinkeros-0.3.0.bundle tinkeros-restored
+cd tinkeros-restored
+git tag -l
+git checkout v0.3.0
+```
+
+GitHub дополнительно хранит теги и автоматические `Source code (zip/tar.gz)`
+для каждого релиза. Локально полный backup-комплект собирается командой:
+
+```bash
+make backup     # build/dist: образ, ядро, загрузчик, source, bundle, sums
+```
+
+Исходники версий до 0.3.0 не сохранились: проект тогда ещё не был под git.
+Уцелевшие логи, скриншот 0.2.0 и первый UEFI-hello лежат в
+[`archive/pre-git/`](archive/pre-git/) и в отдельном prerelease
+[`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
+Это исторические артефакты, а не воспроизводимая сборка.
 
 ## Что уже работает (0.3.0)
 
@@ -187,7 +221,8 @@ scripts/release.sh 0.4.0
 всегда доступны в `build/dist/`.
 
 Если тег уже запушен вручную, CI сделает релиз сам. Если нужно собрать
-артефакты без публикации — `make dist`.
+артефакты без публикации — `make dist`, если вместе с source/bundle для
+бэкапа — `make backup`.
 
 ## Структура
 
@@ -197,8 +232,11 @@ TinkerOS/
 ├── CHANGELOG.md             история изменений и тексты релизов
 ├── LICENSE                  MIT
 ├── Makefile                 сборка ядра, загрузчика, образа и релиза
+├── archive/
+│   └── pre-git/             уцелевшие артефакты 0.1.0–0.2.0
 ├── scripts/
 │   ├── release.sh           сборка, тег, push и GitHub Release
+│   ├── package-release.sh   source tar + git bundle + BUILD-INFO + sums
 │   └── changelog-notes.sh   notes для релиза из CHANGELOG.md
 ├── .github/workflows/
 │   └── release.yml          сборка и публикация по тегу v*

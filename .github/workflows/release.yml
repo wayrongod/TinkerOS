@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install build tools
         run: |
@@ -26,6 +28,9 @@ jobs:
 
       - name: Build release artifacts
         run: make dist
+
+      - name: Add source tarball and git bundle
+        run: scripts/package-release.sh HEAD
 
       - name: Show artifacts
         run: ls -lh build/dist

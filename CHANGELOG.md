@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `archive/pre-git/`: recovered 0.1.0/0.2.0 boot logs, the 0.2.0 framebuffer
+  screenshot, the first UEFI hello application and its ESP image. The source
+  trees for those milestones were never under git and are not preserved.
+- Backup assets in every release: full source tarball, git bundle with all
+  branches and tags, `BUILD-INFO.txt` and a combined `SHA256SUMS`.
+- `make backup` and `scripts/package-release.sh` for building the complete
+  backup set locally.
+
 ### Planned
 
 - `kmalloc`/`kfree`, map/unmap and W^X to finish the memory milestone.

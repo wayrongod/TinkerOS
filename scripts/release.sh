@@ -67,6 +67,9 @@ else
 fi
 git tag -a "$tag" -m "TinkerOS $version"
 
+echo "==> backup assets"
+scripts/package-release.sh "$tag"
+
 echo "==> push"
 git push origin "$branch"
 git push origin "$tag"
