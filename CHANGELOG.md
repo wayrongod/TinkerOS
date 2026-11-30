@@ -13,6 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PCI + ATA/AHCI block driver, filesystem and VFS.
 - Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- ATA PIO driver: IDENTIFY, read and write sectors by LBA28 on the primary
+  master (`ata.c`), with `disks` and `readsect` shell commands.
+- GPT parser (`gpt.c`) locating the ESP by its type GUID.
+- FAT32 read-only filesystem (`fat32.c`) on the ESP: BPB, FAT chains,
+  8.3 directory entries, `ls` and `cat`.
+- VFS layer (`vfs.c`) with `vfs_init`, `vfs_list` and `vfs_cat`.
+- QEMU default machine switched to `pc` (i440fx) so the legacy IDE
+  controller is available; q35 needs AHCI (planned).
+
+### Changed
+
+- Boot banner reports the detected ATA drive.
+- `make run`/`make run-headless` now use `-M pc`.
+
 ## [0.3.2] - 2026-12-01
 
 ### Added
@@ -103,7 +121,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/wayrongod/TinkerOS/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/wayrongod/TinkerOS/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wayrongod/TinkerOS/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wayrongod/TinkerOS/releases/tag/v0.3.0

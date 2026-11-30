@@ -199,7 +199,7 @@ run: $(IMAGE) $(OVMF_DIR)/.extracted
 		echo "  sudo apt install qemu-system-x86 qemu-system-gui"; \
 		exit 1; }
 	cp $(OVMF_DIR)/ovmf-vars-x86_64.fd $(BUILD_DIR)/OVMF_VARS.fd
-	qemu-system-x86_64 -M q35 -m 2G \
+	qemu-system-x86_64 -M pc -m 2G \
 		-drive if=pflash,unit=0,format=raw,file=$(OVMF_DIR)/ovmf-code-x86_64.fd,readonly=on \
 		-drive if=pflash,unit=1,format=raw,file=$(BUILD_DIR)/OVMF_VARS.fd \
 		-drive file=$(IMAGE),format=raw,if=ide \
@@ -211,7 +211,7 @@ run-headless: $(IMAGE) $(OVMF_DIR)/.extracted
 		echo "  sudo apt install qemu-system-x86"; \
 		exit 1; }
 	cp $(OVMF_DIR)/ovmf-vars-x86_64.fd $(BUILD_DIR)/OVMF_VARS.fd
-	qemu-system-x86_64 -M q35 -m 2G \
+	qemu-system-x86_64 -M pc -m 2G \
 		-drive if=pflash,unit=0,format=raw,file=$(OVMF_DIR)/ovmf-code-x86_64.fd,readonly=on \
 		-drive if=pflash,unit=1,format=raw,file=$(BUILD_DIR)/OVMF_VARS.fd \
 		-drive file=$(IMAGE),format=raw,if=ide \

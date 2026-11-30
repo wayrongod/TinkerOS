@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ata.h"
 #include "console.h"
 #include "gdt.h"
 #include "heap.h"
@@ -17,6 +18,7 @@
 #include "string.h"
 #include "timer.h"
 #include "version.h"
+#include "vfs.h"
 #include "vmm.h"
 
 #define MIB (1024ull * 1024ull)
@@ -98,6 +100,10 @@ static void print_help(void) {
     kprintf("  info       kernel and machine summary\n");
     kprintf("  mem        physical memory allocator statistics\n");
     kprintf("  memtest    allocate, test and free one page\n");
+    kprintf("  disks      ATA drive information\n");
+    kprintf("  readsect N read sector N (hex dump)\n");
+    kprintf("  ls [PATH]  list directory\n");
+    kprintf("  cat PATH   print file contents\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
@@ -218,6 +224,69 @@ static void heap_test(void) {
     kprintf("heaptest: 3 allocations, writes and frees OK\n");
 }
 
+static void disks_command(void) {
+    if (!ata_present()) {
+        kprintf("disks: no ATA drive detected\n");
+        return;
+    }
+
+    kprintf("ATA drive\n");
+    kprintf("  model:   %s\n", ata_model());
+    kprintf("  sectors: %lu (%lu MiB)\n",
+            (unsigned long)ata_sector_count(),
+            (unsigned long)(ata_sector_count() * ATA_SECTOR_SIZE / MIB));
+}
+
+static void read_sector_command(char *arguments) {
+    char *value = next_argument(&arguments);
+    if (value == NULL) {
+        kprintf("usage: readsect LBA\n");
+        return;
+    }
+
+    uint64_t lba = 0;
+    for (char *p = value; *p != '\0'; p++) {
+        uint8_t digit;
+        if (*p >= '0' && *p <= '9') {
+            digit = (uint8_t)(*p - '0');
+        } else if (*p >= 'a' && *p <= 'f') {
+            digit = (uint8_t)(*p - 'a' + 10);
+        } else if (*p >= 'A' && *p <= 'F') {
+            digit = (uint8_t)(*p - 'A' + 10);
+        } else {
+            kprintf("readsect: invalid LBA '%s'\n", value);
+            return;
+        }
+        lba = lba * 16 + digit;
+    }
+
+    if (!ata_present()) {
+        kprintf("readsect: no ATA drive detected\n");
+        return;
+    }
+
+    uint8_t sector[ATA_SECTOR_SIZE];
+    if (!ata_read_sectors(lba, 1, sector)) {
+        kprintf("readsect: read failed for LBA %lu\n", (unsigned long)lba);
+        return;
+    }
+
+    kprintf("sector %lu:\n", (unsigned long)lba);
+    for (size_t offset = 0; offset < ATA_SECTOR_SIZE; offset += 16) {
+        kprintf("  %lx  ", (unsigned long)offset);
+        for (size_t i = 0; i < 16; i++) {
+            kprintf("%x%x ", (unsigned int)(sector[offset + i] >> 4),
+                    (unsigned int)(sector[offset + i] & 0x0f));
+        }
+        kprintf(" ");
+        for (size_t i = 0; i < 16; i++) {
+            unsigned char c = sector[offset + i];
+            kprintf("%c", (c >= 32 && c < 127) ? c : '.');
+        }
+        kprintf("\n");
+    }
+}
+
 static void trigger_fault(void) {
     kprintf("fault: writing to an unmapped address to exercise the exception handler\n");
     /* Low memory, the HHDM and the kernel image are all mapped; this is not. */
@@ -313,6 +382,15 @@ static void execute_command(char *line) {
         print_memory();
     } else if (strcmp(command, "memtest") == 0) {
         memory_test();
+    } else if (strcmp(command, "disks") == 0) {
+        disks_command();
+    } else if (strcmp(command, "readsect") == 0) {
+        read_sector_command(cursor);
+    } else if (strcmp(command, "ls") == 0) {
+        vfs_list(cursor);
+    } else if (strcmp(command, "cat") == 0) {
+        char *path = next_argument(&cursor);
+        vfs_cat(path);
     } else if (strcmp(command, "heap") == 0) {
         print_heap();
     } else if (strcmp(command, "heaptest") == 0) {

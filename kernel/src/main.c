@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "console.h"
+#include "ata.h"
 #include "cpu.h"
 #include "fb.h"
 #include "gdt.h"
@@ -17,6 +18,7 @@
 #include "timer.h"
 #include "tinkeros/boot_info.h"
 #include "version.h"
+#include "vfs.h"
 
 #define MIB (1024ull * 1024ull)
 
@@ -183,6 +185,18 @@ void kmain(struct boot_info *info) {
     kprintf("\n");
 
     interrupts_enable();
+
+    if (ata_init()) {
+        kprintf("Disk       : ATA, %lu sectors (%lu MiB), model '%s'\\n",
+                (unsigned long)ata_sector_count(),
+                (unsigned long)(ata_sector_count() * ATA_SECTOR_SIZE / MIB),
+                ata_model());
+    } else {
+        kprintf("Disk       : no ATA drive detected\\n");
+    }
+
+    vfs_init();
+    kprintf("\\n");
 
     shell_init(info);
     shell_run();
