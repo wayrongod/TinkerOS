@@ -62,6 +62,11 @@ void heap_init(const struct boot_info *info) {
     heap_head->reserved = 0;
     heap_head->next = NULL;
 
+    /* Guard pages: leave the pages immediately before and after the heap
+       unmapped so a linear overflow traps instead of corrupting memory. */
+    vmm_unmap_page(heap_base - PMM_PAGE_SIZE);
+    vmm_unmap_page(heap_end);
+
     vmm_set_heap_range(heap_base, heap_end);
 }
 

@@ -168,6 +168,11 @@ heap-страницы получаются RW+NX (W^X для данных), а �
 `heap_stats()` отдаёт total/used/free/blocks; shell-команды `heap` и
 `heaptest` проверяют аллокатор. `mem` учитывает страницы, занятые кучей.
 
+Страницы сразу до и после кучи не маппятся: это guard pages, которые
+ловят линейный overflow. Ядро компилируется с `-fstack-protector-strong`,
+а `stack_protector.c` предоставляет `__stack_chk_guard` и
+`__stack_chk_fail()`, вызывающий `panic()`.
+
 ## Консоль, serial и ввод
 
 `console.c` — единая точка вывода: каждый символ уходит и в COM1, и в
@@ -220,8 +225,8 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
 - Page tables пока без W^X и без user-бита.
-- `kmalloc`/`kfree` и map/unmap готовы; нет guard pages, per-process
-  адресных пространств и полноценного W^X для кода ядра.
+- Guard pages и stack canary включены; нет per-process адресных пространств
+  и полноценного W^X для кода ядра.
 - PIC вместо APIC/IOAPIC; SMP нет.
 - Нет драйвера диска, файловой системы и планировщика.
 - Secure Boot не поддерживается: загрузчик не подписан.

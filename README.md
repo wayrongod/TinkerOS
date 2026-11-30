@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.3.1-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.3.2-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.3.1)
+## Что уже работает (0.3.2)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -114,6 +114,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
       поверх page tables загрузчика, через HHDM, с `invlpg` и NX
 - [x] Куча ядра: 64 МиБ по адресу `0xffffffff80400000`, `kmalloc`/`kfree`
       с first-fit free list и объединением блоков
+- [x] Guard pages вокруг кучи и `-fstack-protector-strong` с `__stack_chk_fail`
 - [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `heap`, `heaptest`,
       `logo`, `pkg`,
       `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
@@ -159,8 +160,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.3.1-x86_64.img.xz
-sudo dd if=tinkeros-0.3.1-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.3.2-x86_64.img.xz
+sudo dd if=tinkeros-0.3.2-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -293,8 +294,8 @@ TinkerOS/
 - Только UEFI x86_64, без BIOS и без ARM.
 - Ранний direct map покрывает первые 64 ГиБ физической памяти.
 - Физический аллокатор управляет только первыми 4 ГиБ.
-- `kmalloc`/`kfree` и `map`/`unmap` готовы; нет guard pages, отдельных
-  адресных пространств и полноценного W^X для кода ядра.
+- Guard pages и stack canary включены; нет отдельных адресных пространств
+  и полноценного W^X для кода ядра.
 - Прерывания идут через PIC; APIC/IOAPIC ещё нет.
 - Нет планировщика, драйверов диска и файловой системы.
 - `pkg` — только встроенный список пакетов; ставить пакеты пока некуда.
