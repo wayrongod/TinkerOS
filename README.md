@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.4.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.4.1-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.4.0)
+## Что уже работает (0.4.1)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -117,7 +117,8 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] Guard pages вокруг кучи и `-fstack-protector-strong` с `__stack_chk_fail`
 - [x] Драйвер диска: ATA PIO (чтение/запись секторов), `disks`, `readsect`
 - [x] GPT-парсер: поиск ESP-раздела по type GUID
-- [x] Файловая система: FAT32 read-only на ESP, VFS, `ls`, `cat`
+- [x] Файловая система: FAT32 read/write на ESP, VFS, `ls`, `cat`, `mkdir`,
+      `touch`, `write`, `append`, `rm`, `cp`
 - [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `heap`, `heaptest`,
       `logo`, `pkg`,
       `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
@@ -163,8 +164,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.4.0-x86_64.img.xz
-sudo dd if=tinkeros-0.4.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.4.1-x86_64.img.xz
+sudo dd if=tinkeros-0.4.1-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -305,8 +306,8 @@ TinkerOS/
 - Только UEFI x86_64, без BIOS и без ARM.
 - Ранний direct map покрывает первые 64 ГиБ физической памяти.
 - Физический аллокатор управляет только первыми 4 ГиБ.
-- FAT32 read-only на ESP; нет записи, своей ФС, отдельных адресных
-  пространств и полноценного W^X для кода ядра.
+- FAT32 read/write на ESP; нет своей ФС, отдельных адресных пространств
+  и полноценного W^X для кода ядра.
 - Прерывания идут через PIC; APIC/IOAPIC ещё нет.
 - Нет планировщика, драйверов диска и файловой системы.
 - `pkg` — только встроенный список пакетов; ставить пакеты пока некуда.

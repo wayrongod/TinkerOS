@@ -31,7 +31,7 @@ static uint32_t fat_entry(uint32_t cluster) {
     uint32_t entry_offset = fat_offset % bytes_per_sector;
 
     uint8_t sector[ATA_SECTOR_SIZE];
-    if (!read_sector(fat_start - part_lba + fat_sector, sector)) {
+    if (!read_sector(fat_start + fat_sector, sector)) {
         return 0;
     }
 
@@ -391,4 +391,671 @@ void fat32_cat(const char *path) {
     }
 
     kfree(buffer);
+}
+/* ---------- write support ---------- */
+
+static uint32_t max_clusters(void) {
+    return (sectors_per_fat * bytes_per_sector) / 4;
+}
+
+static void set_fat_entry(uint32_t cluster, uint32_t value) {
+    uint32_t fat_offset = cluster * 4;
+    uint32_t fat_sector = fat_offset / bytes_per_sector;
+    uint32_t entry_offset = fat_offset % bytes_per_sector;
+
+    uint8_t sector[ATA_SECTOR_SIZE];
+    if (!read_sector(fat_start + fat_sector, sector)) {
+        return;
+    }
+    uint32_t old = *(uint32_t *)(sector + entry_offset);
+    *(uint32_t *)(sector + entry_offset) = (value & 0x0FFFFFFF) | (old & 0xF0000000);
+    ata_write_sectors(part_lba + fat_start + fat_sector, 1, sector);
+}
+
+static uint32_t alloc_one_cluster(void) {
+    uint32_t limit = max_clusters();
+    for (uint32_t c = 2; c < limit; c++) {
+        if (fat_entry(c) == 0) {
+            set_fat_entry(c, 0x0FFFFFFF);
+            uint8_t *buf = kmalloc(cluster_size);
+            if (buf != NULL) {
+                memset(buf, 0, cluster_size);
+                uint64_t lba = data_start + (uint64_t)(c - 2) * sectors_per_cluster;
+                ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+                kfree(buf);
+            }
+            return c;
+        }
+    }
+    return 0;
+}
+
+static uint32_t alloc_chain(uint32_t count) {
+    if (count == 0) {
+        return 0;
+    }
+    uint32_t first = 0;
+    uint32_t prev = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t c = alloc_one_cluster();
+        if (c == 0) {
+            if (first != 0) {
+                /* free what we allocated */
+                uint32_t cur = first;
+                while (cur >= 2 && cur < 0x0FFFFFF8) {
+                    uint32_t nxt = fat_entry(cur);
+                    set_fat_entry(cur, 0);
+                    cur = nxt;
+                }
+            }
+            return 0;
+        }
+        if (prev != 0) {
+            set_fat_entry(prev, c);
+        }
+        if (first == 0) {
+            first = c;
+        }
+        prev = c;
+    }
+    if (prev != 0) {
+        set_fat_entry(prev, 0x0FFFFFFF);
+    }
+    return first;
+}
+
+static void free_chain(uint32_t cluster) {
+    uint32_t cur = cluster;
+    while (cur >= 2 && cur < 0x0FFFFFF8) {
+        uint32_t nxt = fat_entry(cur);
+        set_fat_entry(cur, 0);
+        cur = nxt;
+    }
+}
+
+static bool write_clusters(uint32_t first, const uint8_t *data, uint64_t size) {
+    uint32_t cluster = first;
+    uint64_t offset = 0;
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        return false;
+    }
+    while (offset < size && cluster >= 2 && cluster < 0x0FFFFFF8) {
+        memset(buf, 0, cluster_size);
+        uint64_t chunk = cluster_size;
+        if (chunk > size - offset) {
+            chunk = size - offset;
+        }
+        memcpy(buf, data + offset, (size_t)chunk);
+        uint64_t lba = data_start + (uint64_t)(cluster - 2) * sectors_per_cluster;
+        if (!ata_write_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+            kfree(buf);
+            return false;
+        }
+        offset += chunk;
+        cluster = fat_entry(cluster);
+    }
+    kfree(buf);
+    return offset == size;
+}
+
+static void split_path(const char *path, char *parent, size_t parent_size,
+                      char *name, size_t name_size) {
+    /* default parent = root */
+    parent[0] = '/';
+    parent[1] = '\0';
+    name[0] = '\0';
+
+    if (path == NULL || path[0] == '\0') {
+        return;
+    }
+
+    size_t len = strlen(path);
+    /* strip trailing slashes */
+    while (len > 1 && path[len - 1] == '/') {
+        len--;
+    }
+
+    /* find last slash */
+    int last_slash = -1;
+    for (size_t i = 0; i < len; i++) {
+        if (path[i] == '/') {
+            last_slash = (int)i;
+        }
+    }
+
+    if (last_slash < 0) {
+        /* no slash: parent is root */
+        size_t n = len;
+        if (n >= name_size) n = name_size - 1;
+        memcpy(name, path, n);
+        name[n] = '\0';
+        return;
+    }
+
+    /* parent */
+    size_t plen = (size_t)last_slash;
+    if (plen == 0) plen = 1; /* root "/" */
+    if (plen >= parent_size) plen = parent_size - 1;
+    if (last_slash == 0) {
+        parent[0] = '/';
+        parent[1] = '\0';
+    } else {
+        memcpy(parent, path, (size_t)last_slash);
+        parent[last_slash] = '\0';
+    }
+
+    /* name */
+    const char *nm = path + last_slash + 1;
+    size_t n = strlen(nm);
+    if (n >= name_size) n = name_size - 1;
+    memcpy(name, nm, n);
+    name[n] = '\0';
+}
+
+static bool find_slot(uint32_t dir_cluster, const char *name,
+                     uint32_t *slot_cluster, uint32_t *slot_offset,
+                     bool *found, uint32_t *old_cluster) {
+    *found = false;
+    *old_cluster = 0;
+
+    uint8_t *data = kmalloc(cluster_size);
+    if (data == NULL) {
+        return false;
+    }
+
+    uint32_t cur = dir_cluster;
+    while (cur >= 2 && cur < 0x0FFFFFF8) {
+        uint64_t lba = data_start + (uint64_t)(cur - 2) * sectors_per_cluster;
+        if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, data)) {
+            kfree(data);
+            return false;
+        }
+        for (uint32_t off = 0; off < cluster_size; off += 32) {
+            uint8_t *entry = data + off;
+            if (entry[0] == 0 || entry[0] == 0xE5) {
+                /* free slot */
+                if (*slot_cluster == 0) {
+                    *slot_cluster = cur;
+                    *slot_offset = off;
+                }
+                continue;
+            }
+            if (entry[11] == 0x0F) {
+                continue;
+            }
+            if (entry[11] & 0x08) {
+                continue;
+            }
+            if (name_matches((const char *)entry, name)) {
+                *slot_cluster = cur;
+                *slot_offset = off;
+                *old_cluster = ((uint32_t)entry[20] << 16) | *(uint16_t *)(entry + 26);
+                *found = true;
+                kfree(data);
+                return true;
+            }
+        }
+        uint32_t next = fat_entry(cur);
+        if (next >= 0x0FFFFFF8) {
+            /* try to extend directory */
+            if (*slot_cluster == 0) {
+                uint32_t newc = alloc_one_cluster();
+                if (newc == 0) {
+                    kfree(data);
+                    return false;
+                }
+                set_fat_entry(cur, newc);
+                *slot_cluster = newc;
+                *slot_offset = 0;
+            }
+            kfree(data);
+            return true;
+        }
+        cur = next;
+    }
+    kfree(data);
+    return (*slot_cluster != 0);
+}
+
+static bool init_dir_cluster(uint32_t cluster, uint32_t parent_cluster) {
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        return false;
+    }
+    memset(buf, 0, cluster_size);
+
+    /* "." entry */
+    memset(buf, ' ', 11);
+    buf[0] = '.';
+    buf[11] = 0x10;
+    *(uint16_t *)(buf + 26) = (uint16_t)(cluster & 0xFFFF);
+    buf[20] = (uint8_t)((cluster >> 16) & 0xFF);
+    buf[21] = (uint8_t)((cluster >> 24) & 0xFF);
+
+    /* ".." entry */
+    uint8_t *dotdot = buf + 32;
+    memset(dotdot, ' ', 11);
+    dotdot[0] = '.';
+    dotdot[1] = '.';
+    dotdot[11] = 0x10;
+    *(uint16_t *)(dotdot + 26) = (uint16_t)(parent_cluster & 0xFFFF);
+    dotdot[20] = (uint8_t)((parent_cluster >> 16) & 0xFF);
+    dotdot[21] = (uint8_t)((parent_cluster >> 24) & 0xFF);
+
+    uint64_t lba = data_start + (uint64_t)(cluster - 2) * sectors_per_cluster;
+    bool ok = ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+    kfree(buf);
+    return ok;
+}
+
+bool fat32_mkdir(const char *path) {
+    if (!mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+
+    char parent_path[256];
+    char name[64];
+    split_path(path, parent_path, sizeof(parent_path), name, sizeof(name));
+    if (name[0] == '\0') {
+        return false;
+    }
+
+    uint32_t parent_cluster, ps;
+    uint8_t pa;
+    if (!resolve_entry(parent_path, &parent_cluster, &ps, &pa)) {
+        return false;
+    }
+    if (!(pa & 0x10)) {
+        return false;
+    }
+
+    uint32_t slot_cluster = 0;
+    uint32_t slot_offset = 0;
+    bool found = false;
+    uint32_t old_cluster = 0;
+    if (!find_slot(parent_cluster, name, &slot_cluster, &slot_offset, &found, &old_cluster)) {
+        return false;
+    }
+    if (found) {
+        return false; /* already exists */
+    }
+
+    uint32_t new_cluster = alloc_one_cluster();
+    if (new_cluster == 0) {
+        return false;
+    }
+    if (!init_dir_cluster(new_cluster, parent_cluster)) {
+        free_chain(new_cluster);
+        return false;
+    }
+
+    /* write entry */
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        free_chain(new_cluster);
+        return false;
+    }
+    uint64_t lba = data_start + (uint64_t)(slot_cluster - 2) * sectors_per_cluster;
+    if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+        kfree(buf);
+        free_chain(new_cluster);
+        return false;
+    }
+    uint8_t *entry = buf + slot_offset;
+    memset(entry, 0, 32);
+    to_short_name(name, (char *)entry);
+    entry[11] = 0x10;
+    *(uint16_t *)(entry + 26) = (uint16_t)(new_cluster & 0xFFFF);
+    entry[20] = (uint8_t)((new_cluster >> 16) & 0xFF);
+    entry[21] = (uint8_t)((new_cluster >> 24) & 0xFF);
+    *(uint32_t *)(entry + 28) = 0;
+
+    bool ok = ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+    kfree(buf);
+    if (!ok) {
+        free_chain(new_cluster);
+        return false;
+    }
+    return true;
+}
+
+bool fat32_create(const char *path) {
+    if (!mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+
+    char parent_path[256];
+    char name[64];
+    split_path(path, parent_path, sizeof(parent_path), name, sizeof(name));
+    if (name[0] == '\0') {
+        return false;
+    }
+
+    uint32_t parent_cluster, ps;
+    uint8_t pa;
+    if (!resolve_entry(parent_path, &parent_cluster, &ps, &pa)) {
+        return false;
+    }
+    if (!(pa & 0x10)) {
+        return false;
+    }
+
+    uint32_t slot_cluster = 0;
+    uint32_t slot_offset = 0;
+    bool found = false;
+    uint32_t old_cluster = 0;
+    if (!find_slot(parent_cluster, name, &slot_cluster, &slot_offset, &found, &old_cluster)) {
+        return false;
+    }
+    if (found) {
+        return true; /* already exists */
+    }
+
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        return false;
+    }
+    uint64_t lba = data_start + (uint64_t)(slot_cluster - 2) * sectors_per_cluster;
+    if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+        kfree(buf);
+        return false;
+    }
+    uint8_t *entry = buf + slot_offset;
+    memset(entry, 0, 32);
+    to_short_name(name, (char *)entry);
+    entry[11] = 0x20;
+    *(uint32_t *)(entry + 28) = 0;
+
+    bool ok = ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+    kfree(buf);
+    return ok;
+}
+
+bool fat32_write(const char *path, const void *data, uint64_t size) {
+    if (!mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+
+    char parent_path[256];
+    char name[64];
+    split_path(path, parent_path, sizeof(parent_path), name, sizeof(name));
+    if (name[0] == '\0') {
+        return false;
+    }
+
+    uint32_t parent_cluster, ps;
+    uint8_t pa;
+    if (!resolve_entry(parent_path, &parent_cluster, &ps, &pa)) {
+        return false;
+    }
+    if (!(pa & 0x10)) {
+        return false;
+    }
+
+    uint32_t slot_cluster = 0;
+    uint32_t slot_offset = 0;
+    bool found = false;
+    uint32_t old_cluster = 0;
+    if (!find_slot(parent_cluster, name, &slot_cluster, &slot_offset, &found, &old_cluster)) {
+        return false;
+    }
+
+    if (found) {
+        free_chain(old_cluster);
+    } else {
+        /* new file: ensure entry slot already found */
+    }
+
+    uint32_t new_cluster = 0;
+    if (size > 0) {
+        uint32_t clusters_needed = (uint32_t)((size + cluster_size - 1) / cluster_size);
+        new_cluster = alloc_chain(clusters_needed);
+        if (new_cluster == 0) {
+            return false;
+        }
+        if (!write_clusters(new_cluster, (const uint8_t *)data, size)) {
+            free_chain(new_cluster);
+            return false;
+        }
+    }
+
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        if (new_cluster != 0) {
+            free_chain(new_cluster);
+        }
+        return false;
+    }
+    uint64_t lba = data_start + (uint64_t)(slot_cluster - 2) * sectors_per_cluster;
+    if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+        kfree(buf);
+        if (new_cluster != 0) {
+            free_chain(new_cluster);
+        }
+        return false;
+    }
+    uint8_t *entry = buf + slot_offset;
+    if (!found) {
+        memset(entry, 0, 32);
+        to_short_name(name, (char *)entry);
+        entry[11] = 0x20;
+    }
+    *(uint16_t *)(entry + 26) = (uint16_t)(new_cluster & 0xFFFF);
+    entry[20] = (uint8_t)((new_cluster >> 16) & 0xFF);
+    entry[21] = (uint8_t)((new_cluster >> 24) & 0xFF);
+    *(uint32_t *)(entry + 28) = (uint32_t)size;
+
+    bool ok = ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+    kfree(buf);
+    if (!ok) {
+        if (new_cluster != 0) {
+            free_chain(new_cluster);
+        }
+        return false;
+    }
+    return true;
+}
+
+bool fat32_append(const char *path, const void *data, uint64_t size) {
+    if (!mounted || path == NULL || path[0] == '\0' || size == 0) {
+        return false;
+    }
+
+    uint32_t cluster, fsize;
+    uint8_t attr;
+    if (!resolve_entry(path, &cluster, &fsize, &attr)) {
+        return fat32_write(path, data, size);
+    }
+    if (attr & 0x10) {
+        return false;
+    }
+
+    uint64_t new_size = (uint64_t)fsize + size;
+    uint8_t *buf = kmalloc((size_t)new_size);
+    if (buf == NULL) {
+        return false;
+    }
+
+    /* read existing */
+    uint32_t cur = cluster;
+    uint64_t off = 0;
+    uint8_t *tmp = kmalloc(cluster_size);
+    if (tmp == NULL) {
+        kfree(buf);
+        return false;
+    }
+    while (cur >= 2 && cur < 0x0FFFFFF8 && off < fsize) {
+        uint64_t lba = data_start + (uint64_t)(cur - 2) * sectors_per_cluster;
+        if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, tmp)) {
+            kfree(tmp);
+            kfree(buf);
+            return false;
+        }
+        uint64_t chunk = cluster_size;
+        if (chunk > fsize - off) chunk = fsize - off;
+        memcpy(buf + off, tmp, (size_t)chunk);
+        off += chunk;
+        cur = fat_entry(cur);
+    }
+    kfree(tmp);
+
+    memcpy(buf + fsize, data, (size_t)size);
+    bool ok = fat32_write(path, buf, new_size);
+    kfree(buf);
+    return ok;
+}
+
+bool fat32_remove(const char *path) {
+    if (!mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    if (path[0] == '/' && path[1] == '\0') {
+        return false;
+    }
+
+    uint32_t target_cluster, target_size;
+    uint8_t target_attr;
+    if (!resolve_entry(path, &target_cluster, &target_size, &target_attr)) {
+        return false;
+    }
+
+    if (target_attr & 0x10) {
+        uint8_t *buf = kmalloc(cluster_size);
+        if (buf == NULL) {
+            return false;
+        }
+        bool empty = true;
+        uint32_t cur = target_cluster;
+        while (cur >= 2 && cur < 0x0FFFFFF8) {
+            uint64_t lba = data_start + (uint64_t)(cur - 2) * sectors_per_cluster;
+            if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+                kfree(buf);
+                return false;
+            }
+            for (uint32_t off = 0; off < cluster_size; off += 32) {
+                uint8_t *entry = buf + off;
+                if (entry[0] == 0) break;
+                if (entry[0] == 0xE5) continue;
+                if (entry[11] == 0x0F) continue;
+                if (entry[11] & 0x08) continue;
+                if (entry[0] == '.' && (entry[1] == ' ' || entry[1] == '.')) continue;
+                empty = false;
+                break;
+            }
+            if (!empty) break;
+            cur = fat_entry(cur);
+        }
+        kfree(buf);
+        if (!empty) {
+            return false;
+        }
+    }
+    char parent_path[256];
+    char name[64];
+    split_path(path, parent_path, sizeof(parent_path), name, sizeof(name));
+    if (name[0] == '\0') {
+        return false;
+    }
+
+    uint32_t parent_cluster, ps;
+    uint8_t pa;
+    if (!resolve_entry(parent_path, &parent_cluster, &ps, &pa)) {
+        return false;
+    }
+    if (!(pa & 0x10)) {
+        return false;
+    }
+
+    uint32_t slot_cluster = 0;
+    uint32_t slot_offset = 0;
+    bool found = false;
+    uint32_t old_cluster = 0;
+    if (!find_slot(parent_cluster, name, &slot_cluster, &slot_offset, &found, &old_cluster)) {
+        return false;
+    }
+    if (!found) {
+        return false;
+    }
+
+    /* if directory, ensure empty (only . and ..) */
+    /* check emptiness: read cluster, entries beyond . and .. must be 0/E5 */
+    /* We'll just free chain regardless for simplicity; safe for files. For dirs, caller should ensure empty. */
+
+    free_chain(old_cluster);
+
+    uint8_t *buf = kmalloc(cluster_size);
+    if (buf == NULL) {
+        return false;
+    }
+    uint64_t lba = data_start + (uint64_t)(slot_cluster - 2) * sectors_per_cluster;
+    if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, buf)) {
+        kfree(buf);
+        return false;
+    }
+    buf[slot_offset] = 0xE5;
+    bool ok = ata_write_sectors(part_lba + lba, sectors_per_cluster, buf);
+    kfree(buf);
+    return ok;
+}
+
+bool fat32_read_file(const char *path, void **data, uint64_t *size) {
+    if (data == NULL || size == NULL) {
+        return false;
+    }
+    *data = NULL;
+    *size = 0;
+    if (!mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+
+    uint32_t cluster, fsize;
+    uint8_t attr;
+    if (!resolve_entry(path, &cluster, &fsize, &attr)) {
+        return false;
+    }
+    if (attr & 0x10) {
+        return false;
+    }
+
+    *size = fsize;
+    if (fsize == 0) {
+        *data = kmalloc(1);
+        if (*data == NULL) return false;
+        return true;
+    }
+
+    uint8_t *buf = kmalloc(fsize);
+    if (buf == NULL) {
+        return false;
+    }
+
+    uint32_t cur = cluster;
+    uint64_t off = 0;
+    uint8_t *tmp = kmalloc(cluster_size);
+    if (tmp == NULL) {
+        kfree(buf);
+        return false;
+    }
+    while (cur >= 2 && cur < 0x0FFFFFF8 && off < fsize) {
+        uint64_t lba = data_start + (uint64_t)(cur - 2) * sectors_per_cluster;
+        if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, tmp)) {
+            kfree(tmp);
+            kfree(buf);
+            return false;
+        }
+        uint64_t chunk = cluster_size;
+        if (chunk > fsize - off) chunk = fsize - off;
+        memcpy(buf + off, tmp, (size_t)chunk);
+        off += chunk;
+        cur = fat_entry(cur);
+    }
+    kfree(tmp);
+
+    if (off != fsize) {
+        kfree(buf);
+        return false;
+    }
+    *data = buf;
+    return true;
 }

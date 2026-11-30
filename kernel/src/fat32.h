@@ -9,5 +9,12 @@ bool fat32_ready(void);
 
 void fat32_list(const char *path);
 void fat32_cat(const char *path);
+bool fat32_read_file(const char *path, void **data, uint64_t *size);
+
+bool fat32_mkdir(const char *path);
+bool fat32_create(const char *path);
+bool fat32_write(const char *path, const void *data, uint64_t size);
+bool fat32_append(const char *path, const void *data, uint64_t size);
+bool fat32_remove(const char *path);
 
 #endif

@@ -104,6 +104,12 @@ static void print_help(void) {
     kprintf("  readsect N read sector N (hex dump)\n");
     kprintf("  ls [PATH]  list directory\n");
     kprintf("  cat PATH   print file contents\n");
+    kprintf("  mkdir P    create directory\n");
+    kprintf("  touch P    create empty file\n");
+    kprintf("  write P T  overwrite file with text T\n");
+    kprintf("  append P T append text T to file\n");
+    kprintf("  rm P       remove file or empty dir\n");
+    kprintf("  cp S D     copy file S to D\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
@@ -287,6 +293,104 @@ static void read_sector_command(char *arguments) {
     }
 }
 
+static void mkdir_command(char *arguments) {
+    char *path = next_argument(&arguments);
+    if (path == NULL) {
+        kprintf("usage: mkdir PATH\n");
+        return;
+    }
+    if (vfs_mkdir(path)) {
+        kprintf("mkdir: created %s\n", path);
+    } else {
+        kprintf("mkdir: failed %s\n", path);
+    }
+}
+
+static void touch_command(char *arguments) {
+    char *path = next_argument(&arguments);
+    if (path == NULL) {
+        kprintf("usage: touch PATH\n");
+        return;
+    }
+    if (vfs_create(path)) {
+        kprintf("touch: %s\n", path);
+    } else {
+        kprintf("touch: failed %s\n", path);
+    }
+}
+
+static void write_command(char *arguments) {
+    char *path = next_argument(&arguments);
+    if (path == NULL) {
+        kprintf("usage: write PATH TEXT\n");
+        return;
+    }
+    /* rest is text */
+    /* trim leading space */
+    while (*arguments == ' ') {
+        arguments++;
+    }
+    if (vfs_write(path, arguments, strlen(arguments))) {
+        kprintf("write: %s (%lu bytes)\n", path, (unsigned long)strlen(arguments));
+    } else {
+        kprintf("write: failed %s\n", path);
+    }
+}
+
+static void append_command(char *arguments) {
+    char *path = next_argument(&arguments);
+    if (path == NULL) {
+        kprintf("usage: append PATH TEXT\n");
+        return;
+    }
+    while (*arguments == ' ') {
+        arguments++;
+    }
+    if (vfs_append(path, arguments, strlen(arguments))) {
+        kprintf("append: %s\n", path);
+    } else {
+        kprintf("append: failed %s\n", path);
+    }
+}
+
+static void rm_command(char *arguments) {
+    char *path = next_argument(&arguments);
+    if (path == NULL) {
+        kprintf("usage: rm PATH\n");
+        return;
+    }
+    if (vfs_remove(path)) {
+        kprintf("rm: %s\n", path);
+    } else {
+        kprintf("rm: failed %s\n", path);
+    }
+}
+
+static void cp_command(char *arguments) {
+    char *src = next_argument(&arguments);
+    char *dst = next_argument(&arguments);
+    if (src == NULL || dst == NULL) {
+        kprintf("usage: cp SRC DST\n");
+        return;
+    }
+
+    /* read source via fat32? Use a buffer. We'll read with vfs? Need file size. */
+    /* Simple: read file by cat? Instead use fat32_read through vfs? vfs has no read API. */
+    /* Fallback: read sector? Not. Implement by reading file via a helper. */
+    void *data = NULL;
+    uint64_t size = 0;
+    if (!vfs_read_file(src, &data, &size)) {
+        kprintf("cp: cannot read %s\n", src);
+        return;
+    }
+    if (vfs_write(dst, data, size)) {
+        kprintf("cp: %s -> %s (%lu bytes)\n", src, dst, (unsigned long)size);
+    } else {
+        kprintf("cp: failed to write %s\n", dst);
+    }
+    kfree(data);
+}
+
 static void trigger_fault(void) {
     kprintf("fault: writing to an unmapped address to exercise the exception handler\n");
     /* Low memory, the HHDM and the kernel image are all mapped; this is not. */
@@ -391,6 +495,18 @@ static void execute_command(char *line) {
     } else if (strcmp(command, "cat") == 0) {
         char *path = next_argument(&cursor);
         vfs_cat(path);
+    } else if (strcmp(command, "mkdir") == 0) {
+        mkdir_command(cursor);
+    } else if (strcmp(command, "touch") == 0) {
+        touch_command(cursor);
+    } else if (strcmp(command, "write") == 0) {
+        write_command(cursor);
+    } else if (strcmp(command, "append") == 0) {
+        append_command(cursor);
+    } else if (strcmp(command, "rm") == 0) {
+        rm_command(cursor);
+    } else if (strcmp(command, "cp") == 0) {
+        cp_command(cursor);
     } else if (strcmp(command, "heap") == 0) {
         print_heap();
     } else if (strcmp(command, "heaptest") == 0) {

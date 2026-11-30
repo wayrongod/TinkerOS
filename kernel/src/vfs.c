@@ -52,3 +52,44 @@ void vfs_cat(const char *path) {
     }
     fat32_cat(path);
 }
+
+bool vfs_mkdir(const char *path) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_mkdir(path);
+}
+
+bool vfs_create(const char *path) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_create(path);
+}
+
+bool vfs_write(const char *path, const void *data, uint64_t size) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_write(path, data, size);
+}
+
+bool vfs_append(const char *path, const void *data, uint64_t size) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_append(path, data, size);
+}
+
+bool vfs_remove(const char *path) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_remove(path);
+}
+bool vfs_read_file(const char *path, void **data, uint64_t *size) {
+    if (!vfs_mounted || path == NULL || path[0] == '\0') {
+        return false;
+    }
+    return fat32_read_file(path, data, size);
+}

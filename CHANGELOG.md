@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PCI + ATA/AHCI block driver, filesystem and VFS.
 - Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
 
+## [0.4.1] - 2026-12-01
+
+### Added
+
+- FAT32 write support: create/remove files and directories, overwrite and
+  append, copy. Free-cluster allocation, cluster chaining, directory slot
+  reuse and empty-directory checks.
+
+### Changed
+
+- FAT32 is now read/write on the ESP.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added
@@ -121,7 +133,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/wayrongod/TinkerOS/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/wayrongod/TinkerOS/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/wayrongod/TinkerOS/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wayrongod/TinkerOS/compare/v0.3.0...v0.3.1
