@@ -6,7 +6,7 @@
 
 #include "string.h"
 
-/* Cover the first 4 GiB of physical memory: 1 MiB of pages, 128 KiB bitmap. */
+
 #define PMM_MAX_PHYS (4ULL * 1024ULL * 1024ULL * 1024ULL)
 #define PMM_MAX_PAGES (PMM_MAX_PHYS / PMM_PAGE_SIZE)
 #define PMM_LOW_RESERVED (1024ULL * 1024ULL)
@@ -70,7 +70,7 @@ void pmm_init(const struct boot_info *info) {
         }
     }
 
-    /* Keep the first MiB for firmware leftovers, the BDA and VGA memory. */
+    
     for (uint64_t page = 0; page < PMM_LOW_RESERVED / PMM_PAGE_SIZE; page++) {
         if (!page_used(page)) {
             mark_used(page);
@@ -89,7 +89,7 @@ uint64_t pmm_alloc_page(void) {
         }
     }
 
-    /* Wrap around once: the hint may have passed a block that was freed. */
+    
     for (uint64_t page = PMM_LOW_RESERVED / PMM_PAGE_SIZE;
          page < search_hint;
          page++) {

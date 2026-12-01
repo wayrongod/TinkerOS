@@ -1,10 +1,4 @@
-/*
- * CPU exception and hardware IRQ entry stubs.
- *
- * Every stub pushes a vector (and an error code where the CPU does not),
- * then jumps to isr_common, which saves all general purpose registers and
- * calls interrupt_dispatch(frame).
- */
+
     .text
 
 .macro ISR_NOERR num

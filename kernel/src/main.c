@@ -17,6 +17,7 @@
 #include "shell.h"
 #include "timer.h"
 #include "tinkeros/boot_info.h"
+#include "user.h"
 #include "version.h"
 #include "vfs.h"
 
@@ -67,11 +68,7 @@ static void print_memory_map(const struct boot_info *info) {
         count = TINKEROS_MAX_MEMMAP;
     }
 
-    /*
-     * MMIO regions live far above installed RAM and would otherwise dwarf
-     * the real totals, so only account for address space below the highest
-     * usable RAM page.
-     */
+    
     uint64_t ram_top = 0;
     for (uint32_t i = 0; i < count; i++) {
         const struct boot_memory_entry *entry = &info->memory_map[i];
@@ -197,6 +194,9 @@ void kmain(struct boot_info *info) {
 
     vfs_init();
     kprintf("\\n");
+
+    kprintf("User test: entering ring 3...\\n");
+    user_test();
 
     shell_init(info);
     shell_run();

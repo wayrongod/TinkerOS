@@ -9,7 +9,7 @@ static volatile uint64_t ticks;
 void timer_init(void) {
     uint32_t divisor = PIT_INPUT_HZ / TIMER_HZ;
 
-    /* Channel 0, lobyte/hibyte, mode 3 (square wave). */
+    
     outb(0x43, 0x36);
     outb(0x40, (uint8_t)(divisor & 0xffu));
     outb(0x40, (uint8_t)((divisor >> 8) & 0xffu));

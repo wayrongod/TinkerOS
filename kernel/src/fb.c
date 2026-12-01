@@ -78,7 +78,7 @@ static void draw_cell(char character) {
     for (size_t row = 0; row < FONT_HEIGHT; row++) {
         unsigned char bits = (unsigned char)font8x8_basic[(unsigned char)character][row];
         for (size_t column = 0; column < FONT_WIDTH; column++) {
-            /* font8x8_basic stores the leftmost pixel in bit 0. */
+            
             uint32_t colour = (bits & (1u << column)) ? foreground : background;
             for (size_t dy = 0; dy < FONT_SCALE; dy++) {
                 for (size_t dx = 0; dx < FONT_SCALE; dx++) {

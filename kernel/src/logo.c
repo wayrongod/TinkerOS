@@ -2,10 +2,7 @@
 
 #include "console.h"
 
-/*
- * Tinker, the TinkerOS mascot. This is the same ASCII art that fastfetch
- * shows on the host; it is part of the system identity, not a vendor logo.
- */
+
 static const char *const logo_lines[] = {
     "                                            ",
     "                                            ",

@@ -1,6 +1,6 @@
 #include "loader.h"
 
-/* Protocol GUIDs from the UEFI specification. */
+
 static EFI_GUID loaded_image_guid = {
     0x5b1b31a1, 0x9562, 0x11d2,
     { 0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b }
@@ -737,10 +737,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
 
     leave_boot_services(boot_info);
 
-    /*
-     * From this point on no UEFI service may be called. The kernel is
-     * entered through the HHDM view of the boot_info page.
-     */
+    
     uint64_t boot_info_virtual = TINKEROS_HHDM_BASE + boot_info_physical;
     uint64_t stack_top = (stack_physical + 16 * PAGE_SIZE) & ~0xFULL;
 

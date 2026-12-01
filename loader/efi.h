@@ -1,13 +1,7 @@
 #ifndef TINKEROS_LOADER_EFI_H
 #define TINKEROS_LOADER_EFI_H
 
-/*
- * Minimal UEFI definitions for the TinkerOS loader.
- *
- * We intentionally do not depend on gnu-efi or EDK2 headers: the loader
- * only needs a handful of boot services, file system calls and GOP.
- * Structure layout must match the UEFI specification exactly.
- */
+
 
 #include <stdint.h>
 #include <stddef.h>

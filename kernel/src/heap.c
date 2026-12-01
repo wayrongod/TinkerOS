@@ -41,7 +41,7 @@ static void cli(void) {
 void heap_init(const struct boot_info *info) {
     heap_base = (info->kernel_virtual_base + info->kernel_size +
                  0x200000ULL - 1) & ~(0x200000ULL - 1);
-    heap_base += 0x200000ULL; /* leave a guard gap */
+    heap_base += 0x200000ULL; 
     heap_end = heap_base + HEAP_SIZE;
 
     for (uint64_t virtual = heap_base; virtual < heap_end;
@@ -62,8 +62,7 @@ void heap_init(const struct boot_info *info) {
     heap_head->reserved = 0;
     heap_head->next = NULL;
 
-    /* Guard pages: leave the pages immediately before and after the heap
-       unmapped so a linear overflow traps instead of corrupting memory. */
+    
     vmm_unmap_page(heap_base - PMM_PAGE_SIZE);
     vmm_unmap_page(heap_end);
 
@@ -124,13 +123,13 @@ void kfree(void *pointer) {
 
     block->free = 1;
 
-    /* Coalesce adjacent free blocks. */
+    
     block_header_t *current = heap_head;
     while (current != NULL && current->next != NULL) {
         if (current->free && current->next->free) {
             current->size += sizeof(block_header_t) + current->next->size;
             current->next = current->next->next;
-            continue; /* re-check the same block */
+            continue; 
         }
         current = current->next;
     }

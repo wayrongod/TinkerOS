@@ -325,8 +325,8 @@ static void write_command(char *arguments) {
         kprintf("usage: write PATH TEXT\n");
         return;
     }
-    /* rest is text */
-    /* trim leading space */
+    
+    
     while (*arguments == ' ') {
         arguments++;
     }
@@ -374,9 +374,9 @@ static void cp_command(char *arguments) {
         return;
     }
 
-    /* read source via fat32? Use a buffer. We'll read with vfs? Need file size. */
-    /* Simple: read file by cat? Instead use fat32_read through vfs? vfs has no read API. */
-    /* Fallback: read sector? Not. Implement by reading file via a helper. */
+    
+    
+    
     void *data = NULL;
     uint64_t size = 0;
     if (!vfs_read_file(src, &data, &size)) {
@@ -393,7 +393,7 @@ static void cp_command(char *arguments) {
 
 static void trigger_fault(void) {
     kprintf("fault: writing to an unmapped address to exercise the exception handler\n");
-    /* Low memory, the HHDM and the kernel image are all mapped; this is not. */
+    
     volatile uintptr_t address = 0xffffffffb0000000ull;
     *(volatile unsigned long *)address = 0xdeadbeef;
     kprintf("fault: unreachable\n");

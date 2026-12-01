@@ -188,6 +188,21 @@ type GUID `C12A7328-...`. `fat32.c` монтирует FAT32 на найденн
 `vfs_write`, `vfs_append`, `vfs_remove`, `vfs_read_file`. Запись
 длинных имён (LFN) пока не поддерживается.
 
+## Ring 3 и системные вызовы
+
+GDT содержит user-сегменты `GDT_USER_CODE` (0x30) и `GDT_USER_DATA` (0x28)
+с DPL 3. TSS.rsp0 задаётся через `gdt_set_kernel_stack()` и указывает на
+стек, выделенный в куче. SYSCALL/SYSRET настраиваются в `syscall.c`
+через MSR (STAR, LSTAR, SFMASK, EFER.SCE); входной стаб `syscall_entry.S`
+сохраняет user RSP/RIP, переключается на kernel stack, вызывает
+`syscall_dispatch()` и делает `sysretq`. Диспетчер поддерживает `SYS_WRITE`
+(fd 1/2 → консоль) и `SYS_EXIT` (печать кода и halt).
+
+`user.c` демонстрирует путь: выделяет user-страницы кода и стека, маппит
+их с PTE_USER, заполняет кодом, который делает `syscall` (write) и
+`syscall` (exit), и входит в ring 3 через `iretq`. SMAP отключается в
+`syscall_init()`, чтобы ядро могло читать user-буферы.
+
 ## Консоль, serial и ввод
 
 `console.c` — единая точка вывода: каждый символ уходит и в COM1, и в
@@ -240,8 +255,8 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
 - Page tables пока без W^X и без user-бита.
-- FAT32 read/write на ESP; нет своей ФС, per-process адресных пространств
-  и полноценного W^X для кода ядра.
+- Ring 3 работает для одной тестовой программы; нет ELF-загрузчика,
+  планировщика, per-process адресных пространств и своей ФС.
 - PIC вместо APIC/IOAPIC; SMP нет.
 - Нет драйвера диска, файловой системы и планировщика.
 - Secure Boot не поддерживается: загрузчик не подписан.

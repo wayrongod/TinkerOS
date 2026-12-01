@@ -4,7 +4,7 @@
 #define COM1 0x3F8
 
 void serial_init(void) {
-    /* 115200 baud, 8 data bits, no parity, 1 stop bit. */
+    
     outb(COM1 + 1, 0x00);
     outb(COM1 + 3, 0x80);
     outb(COM1 + 0, 0x03);
@@ -23,7 +23,7 @@ void serial_putc(char character) {
         serial_putc('\r');
     }
 
-    /* Never hang forever if no UART is present. */
+    
     for (unsigned int spins = 0; spins < 100000; spins++) {
         if (serial_transmit_ready()) {
             outb(COM1, (uint8_t)character);

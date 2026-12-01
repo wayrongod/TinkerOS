@@ -43,7 +43,7 @@ static void to_short_name(const char *name, char out[11]) {
     memset(out, ' ', 11);
     size_t i = 0;
     size_t j = 0;
-    /* name without path */
+    
     const char *base = name;
     for (const char *p = name; *p; p++) {
         if (*p == '/') {
@@ -59,7 +59,7 @@ static void to_short_name(const char *name, char out[11]) {
         out[j++] = c;
         i++;
     }
-    /* skip rest of base name */
+    
     while (base[i] != '\0' && base[i] != '.') {
         i++;
     }
@@ -94,7 +94,7 @@ static bool name_matches(const char *entry_name, const char *wanted) {
     return true;
 }
 
-/* Resolve to entry attributes for a path (returns 0 on failure, sets is_dir). */
+
 static bool resolve_entry(const char *path, uint32_t *cluster_out,
                        uint32_t *size_out, uint8_t *attr_out) {
     if (path == NULL || path[0] == '\0' ||
@@ -105,7 +105,7 @@ static bool resolve_entry(const char *path, uint32_t *cluster_out,
         return true;
     }
 
-    /* Split path into components. */
+    
     char components[16][64];
     int component_count = 0;
     const char *p = path;
@@ -198,7 +198,7 @@ static bool resolve_entry(const char *path, uint32_t *cluster_out,
             ok = true;
         } else {
             if (!(found_attr & 0x10)) {
-                return false; /* not a directory */
+                return false; 
             }
             if (next < 2) {
                 return false;
@@ -313,7 +313,7 @@ void fat32_list(const char *path) {
     }
     if (!(attr & 0x10) && path != NULL && path[0] != '\0' &&
         !(path[0] == '/' && path[1] == '\0')) {
-        /* single file */
+        
         kprintf("  %lu  %s\n", (unsigned long)size, path);
         return;
     }
@@ -392,7 +392,7 @@ void fat32_cat(const char *path) {
 
     kfree(buffer);
 }
-/* ---------- write support ---------- */
+
 
 static uint32_t max_clusters(void) {
     return (sectors_per_fat * bytes_per_sector) / 4;
@@ -440,7 +440,7 @@ static uint32_t alloc_chain(uint32_t count) {
         uint32_t c = alloc_one_cluster();
         if (c == 0) {
             if (first != 0) {
-                /* free what we allocated */
+                
                 uint32_t cur = first;
                 while (cur >= 2 && cur < 0x0FFFFFF8) {
                     uint32_t nxt = fat_entry(cur);
@@ -501,7 +501,7 @@ static bool write_clusters(uint32_t first, const uint8_t *data, uint64_t size) {
 
 static void split_path(const char *path, char *parent, size_t parent_size,
                       char *name, size_t name_size) {
-    /* default parent = root */
+    
     parent[0] = '/';
     parent[1] = '\0';
     name[0] = '\0';
@@ -511,12 +511,12 @@ static void split_path(const char *path, char *parent, size_t parent_size,
     }
 
     size_t len = strlen(path);
-    /* strip trailing slashes */
+    
     while (len > 1 && path[len - 1] == '/') {
         len--;
     }
 
-    /* find last slash */
+    
     int last_slash = -1;
     for (size_t i = 0; i < len; i++) {
         if (path[i] == '/') {
@@ -525,7 +525,7 @@ static void split_path(const char *path, char *parent, size_t parent_size,
     }
 
     if (last_slash < 0) {
-        /* no slash: parent is root */
+        
         size_t n = len;
         if (n >= name_size) n = name_size - 1;
         memcpy(name, path, n);
@@ -533,9 +533,9 @@ static void split_path(const char *path, char *parent, size_t parent_size,
         return;
     }
 
-    /* parent */
+    
     size_t plen = (size_t)last_slash;
-    if (plen == 0) plen = 1; /* root "/" */
+    if (plen == 0) plen = 1; 
     if (plen >= parent_size) plen = parent_size - 1;
     if (last_slash == 0) {
         parent[0] = '/';
@@ -545,7 +545,7 @@ static void split_path(const char *path, char *parent, size_t parent_size,
         parent[last_slash] = '\0';
     }
 
-    /* name */
+    
     const char *nm = path + last_slash + 1;
     size_t n = strlen(nm);
     if (n >= name_size) n = name_size - 1;
@@ -574,7 +574,7 @@ static bool find_slot(uint32_t dir_cluster, const char *name,
         for (uint32_t off = 0; off < cluster_size; off += 32) {
             uint8_t *entry = data + off;
             if (entry[0] == 0 || entry[0] == 0xE5) {
-                /* free slot */
+                
                 if (*slot_cluster == 0) {
                     *slot_cluster = cur;
                     *slot_offset = off;
@@ -598,7 +598,7 @@ static bool find_slot(uint32_t dir_cluster, const char *name,
         }
         uint32_t next = fat_entry(cur);
         if (next >= 0x0FFFFFF8) {
-            /* try to extend directory */
+            
             if (*slot_cluster == 0) {
                 uint32_t newc = alloc_one_cluster();
                 if (newc == 0) {
@@ -625,7 +625,7 @@ static bool init_dir_cluster(uint32_t cluster, uint32_t parent_cluster) {
     }
     memset(buf, 0, cluster_size);
 
-    /* "." entry */
+    
     memset(buf, ' ', 11);
     buf[0] = '.';
     buf[11] = 0x10;
@@ -633,7 +633,7 @@ static bool init_dir_cluster(uint32_t cluster, uint32_t parent_cluster) {
     buf[20] = (uint8_t)((cluster >> 16) & 0xFF);
     buf[21] = (uint8_t)((cluster >> 24) & 0xFF);
 
-    /* ".." entry */
+    
     uint8_t *dotdot = buf + 32;
     memset(dotdot, ' ', 11);
     dotdot[0] = '.';
@@ -678,7 +678,7 @@ bool fat32_mkdir(const char *path) {
         return false;
     }
     if (found) {
-        return false; /* already exists */
+        return false; 
     }
 
     uint32_t new_cluster = alloc_one_cluster();
@@ -690,7 +690,7 @@ bool fat32_mkdir(const char *path) {
         return false;
     }
 
-    /* write entry */
+    
     uint8_t *buf = kmalloc(cluster_size);
     if (buf == NULL) {
         free_chain(new_cluster);
@@ -749,7 +749,7 @@ bool fat32_create(const char *path) {
         return false;
     }
     if (found) {
-        return true; /* already exists */
+        return true; 
     }
 
     uint8_t *buf = kmalloc(cluster_size);
@@ -804,7 +804,7 @@ bool fat32_write(const char *path, const void *data, uint64_t size) {
     if (found) {
         free_chain(old_cluster);
     } else {
-        /* new file: ensure entry slot already found */
+        
     }
 
     uint32_t new_cluster = 0;
@@ -877,7 +877,7 @@ bool fat32_append(const char *path, const void *data, uint64_t size) {
         return false;
     }
 
-    /* read existing */
+    
     uint32_t cur = cluster;
     uint64_t off = 0;
     uint8_t *tmp = kmalloc(cluster_size);
@@ -978,9 +978,9 @@ bool fat32_remove(const char *path) {
         return false;
     }
 
-    /* if directory, ensure empty (only . and ..) */
-    /* check emptiness: read cluster, entries beyond . and .. must be 0/E5 */
-    /* We'll just free chain regardless for simplicity; safe for files. For dirs, caller should ensure empty. */
+    
+    
+    
 
     free_chain(old_cluster);
 

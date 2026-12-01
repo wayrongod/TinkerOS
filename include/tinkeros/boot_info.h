@@ -3,12 +3,9 @@
 
 #include <stdint.h>
 
-/*
- * Interface between the TinkerOS UEFI loader and the kernel.
- * This header is shared by both; it is the only contract between them.
- */
 
-#define TINKEROS_BOOT_MAGIC   0x534f52454b4e4954ULL /* "TINKEROS" */
+
+#define TINKEROS_BOOT_MAGIC   0x534f52454b4e4954ULL 
 #define TINKEROS_BOOT_VERSION 1u
 
 #define TINKEROS_HHDM_BASE    0xffff800000000000ULL

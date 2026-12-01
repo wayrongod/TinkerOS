@@ -78,38 +78,38 @@ static void idt_set(uint8_t vector, uint64_t handler) {
     idt[vector].offset_low = (uint16_t)(handler & 0xffffu);
     idt[vector].selector = 0x08;
     idt[vector].ist = 0;
-    idt[vector].type_attr = 0x8e; /* present, DPL 0, 64-bit interrupt gate */
+    idt[vector].type_attr = 0x8e; 
     idt[vector].offset_mid = (uint16_t)((handler >> 16) & 0xffffu);
     idt[vector].offset_high = (uint32_t)((handler >> 32) & 0xffffffffu);
     idt[vector].zero = 0;
 }
 
 static void pic_remap(void) {
-    /* ICW1: start initialization, ICW4 needed. */
+    
     outb(0x20, 0x11);
     io_wait();
     outb(0xa0, 0x11);
     io_wait();
 
-    /* ICW2: vector offsets 0x20 and 0x28. */
+    
     outb(0x21, 0x20);
     io_wait();
     outb(0xa1, 0x28);
     io_wait();
 
-    /* ICW3: slave on IRQ2. */
+    
     outb(0x21, 0x04);
     io_wait();
     outb(0xa1, 0x02);
     io_wait();
 
-    /* ICW4: 8086 mode. */
+    
     outb(0x21, 0x01);
     io_wait();
     outb(0xa1, 0x01);
     io_wait();
 
-    /* Mask everything until timer and keyboard are explicitly enabled. */
+    
     outb(0x21, 0xff);
     outb(0xa1, 0xff);
 }
@@ -197,7 +197,7 @@ void interrupts_init(void) {
     timer_init();
     keyboard_init();
 
-    /* Enable IRQ0 (timer), IRQ1 (keyboard) and IRQ2 (cascade). */
+    
     outb(0x21, 0xf8);
     outb(0xa1, 0xff);
 }

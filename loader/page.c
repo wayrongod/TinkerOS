@@ -110,21 +110,18 @@ uint64_t loader_build_page_tables(
 
     uint64_t physical_map_size = (uint64_t)TINKEROS_MAX_PHYS_GB << 30;
 
-    /* The loader keeps running on identity-mapped addresses until CR3 changes. */
+    
     map_huge(pml4, 0, 0, physical_map_size, PTE_PRESENT | PTE_WRITE);
 
-    /* Higher-half direct map: physical address X is at HHDM_BASE + X. */
+    
     map_huge(pml4, TINKEROS_HHDM_BASE, 0, physical_map_size,
              PTE_PRESENT | PTE_WRITE);
 
-    /* The kernel is linked at a fixed higher-half virtual address. */
+    
     map_huge(pml4, kernel_virtual_base, kernel_physical_base, kernel_size,
              PTE_PRESENT | PTE_WRITE);
 
-    /*
-     * Framebuffer memory is MMIO. Mark the covering huge pages as
-     * uncached in both the identity and HHDM views.
-     */
+    
     if (framebuffer_size != 0) {
         uint64_t fb_start = align_down(framebuffer_physical, HUGE_PAGE_SIZE);
         uint64_t fb_end = align_up(framebuffer_physical + framebuffer_size,

@@ -14,10 +14,7 @@ static bool shift;
 static bool caps;
 static bool extended;
 
-/*
- * Scancode set 1. Index is the make code without the release bit.
- * Letters are lowercase here; the shift map provides uppercase.
- */
+
 static const char keymap[128] = {
     [0x02] = '1', [0x03] = '2', [0x04] = '3', [0x05] = '4',
     [0x06] = '5', [0x07] = '6', [0x08] = '7', [0x09] = '8',
@@ -80,8 +77,8 @@ static void handle_make(uint8_t code) {
             caps = !caps;
             return;
 
-        case 0x1d: /* left ctrl */
-        case 0x38: /* left alt */
+        case 0x1d: 
+        case 0x38: 
             return;
 
         default:
@@ -119,26 +116,26 @@ static int wait_output_full(void) {
 }
 
 void keyboard_init(void) {
-    /* Throw away anything the firmware left in the output buffer. */
+    
     while ((inb(0x64) & 0x01) != 0) {
         (void)inb(0x60);
     }
 
-    /* Enable the first PS/2 port. */
+    
     if (wait_input_clear() == 0) {
         outb(0x64, 0xae);
     }
 
-    /* Enable keyboard IRQ1 and set-2 to set-1 translation in the 8042. */
+    
     if (wait_input_clear() == 0) {
         outb(0x64, 0x20);
     }
 
     if (wait_output_full() == 0) {
         uint8_t config = inb(0x60);
-        config |= 0x01;  /* keyboard interrupt */
-        config &= (uint8_t)~0x10; /* keyboard clock enabled */
-        config |= 0x40;  /* translate scancode set 2 into set 1 */
+        config |= 0x01;  
+        config &= (uint8_t)~0x10; 
+        config |= 0x40;  
 
         if (wait_input_clear() == 0) {
             outb(0x64, 0x60);
@@ -171,7 +168,7 @@ void keyboard_on_irq(void) {
 
     if (extended) {
         if ((scancode & 0x80) == 0) {
-            /* Keypad enter and slash are the only extended keys we use. */
+            
             if (scancode == 0x1c) {
                 push('\n');
             } else if (scancode == 0x35) {

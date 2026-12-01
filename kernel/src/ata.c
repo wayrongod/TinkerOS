@@ -72,7 +72,7 @@ static bool ata_wait_drq(void) {
 }
 
 static void ata_select_drive(void) {
-    outb(ATA_PRIMARY_DRIVE, 0xE0); /* master, LBA */
+    outb(ATA_PRIMARY_DRIVE, 0xE0); 
     ata_delay();
 }
 
@@ -98,14 +98,14 @@ bool ata_init(void) {
 
     uint8_t status = ata_status();
     if (status == 0) {
-        return false; /* no drive */
+        return false; 
     }
 
     if (!ata_wait_bsy()) {
         return false;
     }
     if (ata_status() & ATA_STATUS_ERR) {
-        return false; /* not ATA (maybe ATAPI) */
+        return false; 
     }
     if (!ata_wait_drq()) {
         return false;
@@ -116,14 +116,14 @@ bool ata_init(void) {
         identify[i] = inw(ATA_PRIMARY_DATA);
     }
 
-    /* Model string: words 27..46, bytes swapped. */
+    
     for (int i = 0; i < 20; i++) {
         uint16_t word = identify[27 + i];
         ata_model_name[i * 2] = (char)(word >> 8);
         ata_model_name[i * 2 + 1] = (char)(word & 0xFF);
     }
     ata_model_name[40] = '\0';
-    /* trim trailing spaces */
+    
     for (int i = 39; i >= 0 && ata_model_name[i] == ' '; i--) {
         ata_model_name[i] = '\0';
     }
@@ -215,7 +215,7 @@ bool ata_write_sectors(uint64_t lba, uint32_t count, const void *buffer) {
         }
     }
 
-    /* Flush the write cache. */
+    
     outb(ATA_PRIMARY_COMMAND, ATA_CMD_FLUSH_CACHE);
     ata_delay();
     return ata_wait_bsy();

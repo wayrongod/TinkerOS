@@ -31,7 +31,7 @@ void vmm_init(const struct boot_info *info) {
 static uint64_t *ensure_table(uint64_t *table, size_t index) {
     if (table[index] & PTE_PRESENT) {
         if (table[index] & (1ULL << 7)) {
-            return NULL; /* huge page, not a table */
+            return NULL; 
         }
         return table_at(table[index] & PTE_ADDR_MASK);
     }
@@ -61,21 +61,51 @@ bool vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
     if (pdpt == NULL) {
         return false;
     }
+    if (flags & VMM_FLAG_USER) {
+        pml4[i4] |= PTE_USER;
+    }
 
     size_t i3 = (virtual_address >> 30) & 0x1FF;
     uint64_t *pd = ensure_table(pdpt, i3);
     if (pd == NULL) {
         return false;
     }
+    if (flags & VMM_FLAG_USER) {
+        pdpt[i3] |= PTE_USER;
+    }
 
     size_t i2 = (virtual_address >> 21) & 0x1FF;
+    if (pd[i2] & (1ULL << 7)) {
+        
+        uint64_t huge_phys = pd[i2] & 0xFFFFFFFFFFE00000ULL;
+        uint64_t hflags = pd[i2] & 0xFFF & ~(1ULL << 7);
+        uint64_t new_pt_phys = pmm_alloc_page();
+        if (new_pt_phys == 0) {
+            return false;
+        }
+        uint64_t *new_pt = table_at(new_pt_phys);
+        for (size_t i = 0; i < 512; i++) {
+            new_pt[i] = (huge_phys + i * PMM_PAGE_SIZE) | hflags;
+        }
+        pd[i2] = new_pt_phys | PTE_PRESENT | PTE_WRITE;
+        if (flags & VMM_FLAG_USER) {
+            pd[i2] |= PTE_USER;
+        }
+    }
     uint64_t *pt = ensure_table(pd, i2);
     if (pt == NULL) {
         return false;
     }
+    if (flags & VMM_FLAG_USER) {
+        pd[i2] |= PTE_USER;
+    }
 
     size_t i1 = (virtual_address >> 12) & 0x1FF;
-    pt[i1] = physical_address | (flags & ~PTE_ADDR_MASK) | PTE_PRESENT;
+    uint64_t pte_flags = flags & ~PTE_ADDR_MASK;
+    if (flags & VMM_FLAG_USER) {
+        pte_flags |= PTE_USER;
+    }
+    pt[i1] = physical_address | pte_flags | PTE_PRESENT;
     __asm__ volatile("invlpg (%0)" :: "r"(virtual_address) : "memory");
     return true;
 }
@@ -112,7 +142,7 @@ bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
         uint64_t virt = virtual_address + i * PMM_PAGE_SIZE;
         uint64_t phys = physical_address + i * PMM_PAGE_SIZE;
         if (!vmm_map_page(virt, phys, flags)) {
-            /* Best effort: unmap what we already mapped. */
+            
             for (uint64_t j = 0; j < i; j++) {
                 vmm_unmap_page(virtual_address + j * PMM_PAGE_SIZE);
             }

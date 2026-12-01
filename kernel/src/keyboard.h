@@ -4,7 +4,7 @@
 void keyboard_init(void);
 void keyboard_on_irq(void);
 
-/* Returns a translated character, or -1 when the buffer is empty. */
+
 int keyboard_getchar(void);
 
 #endif

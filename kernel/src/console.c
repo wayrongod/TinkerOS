@@ -55,7 +55,7 @@ static void print_signed(int64_t value) {
 
     if (value < 0) {
         console_putc('-');
-        /* Negating INT64_MIN is undefined, so do it without overflowing. */
+        
         magnitude = (uint64_t)(-(value + 1)) + 1;
     } else {
         magnitude = (uint64_t)value;

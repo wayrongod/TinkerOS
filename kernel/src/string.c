@@ -25,7 +25,7 @@ void *memmove(void *destination, const void *source, size_t count) {
         return destination;
     }
 
-    /* Copy backwards when the regions overlap and destination is after source. */
+    
     if (out < in || out >= in + count) {
         for (size_t i = 0; i < count; i++) {
             out[i] = in[i];

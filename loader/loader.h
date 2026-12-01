@@ -9,7 +9,7 @@
 
 #define LOADER_NAME "TinkerOS UEFI"
 
-/* Supplied by the Makefile from the top-level VERSION file. */
+
 #ifndef LOADER_VERSION
 #define LOADER_VERSION "dev"
 #endif
