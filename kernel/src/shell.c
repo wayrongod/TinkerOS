@@ -6,6 +6,7 @@
 
 #include "ata.h"
 #include "console.h"
+#include "elf.h"
 #include "gdt.h"
 #include "heap.h"
 #include "interrupts.h"
@@ -118,6 +119,7 @@ static void print_help(void) {
     kprintf("  tink remove N  remove package\n");
     kprintf("  tink installed  list installed packages\n");
     kprintf("  usertest       run ring-3 demonstration\n");
+    kprintf("  run PATH       load and run an ELF64 executable\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
@@ -516,7 +518,11 @@ static void execute_command(char *line) {
     } else if (strcmp(command, "cp") == 0) {
         cp_command(cursor);
     } else if (strcmp(command, "usertest") == 0) {
+        user_return_addr = (uint64_t)__builtin_return_address(0);
         user_test();
+    } else if (strcmp(command, "run") == 0) {
+        char *path = next_argument(&cursor);
+        elf_run(path);
     } else if (strcmp(command, "tink") == 0) {
         char *sub = next_argument(&cursor);
         if (sub == NULL || strcmp(sub, "list") == 0) {

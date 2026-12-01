@@ -32,6 +32,8 @@ DIST_IMAGE  := $(DIST_DIR)/$(DIST_STEM).img.xz
 DIST_KERNEL := $(DIST_DIR)/$(DIST_STEM).elf
 DIST_LOADER := $(DIST_DIR)/$(DIST_STEM)-BOOTX64.EFI
 
+USER_ELF    := $(BUILD_DIR)/user-hello.elf
+
 CC          := gcc
 LD          := ld
 
@@ -138,7 +140,11 @@ $(LOADER_OBJ_DIR)/%.S.o: loader/%.S
 	@mkdir -p $(dir $@)
 	$(CC) $(LOADER_CFLAGS) $(CPPFLAGS) -c $< -o $@
 
-$(IMAGE): $(LOADER) $(KERNEL)
+$(USER_ELF): user/hello.c
+	@mkdir -p $(BUILD_DIR)
+	gcc -nostdlib -nostartfiles -static -no-pie -O2 -Wl,--entry=_start -o $@ $<
+
+$(IMAGE): $(LOADER) $(KERNEL) $(USER_ELF)
 	@command -v parted >/dev/null 2>&1 || { \
 		echo "error: parted not found. Install it with:"; \
 		echo "  sudo apt install parted mtools"; \
@@ -156,7 +162,8 @@ $(IMAGE): $(LOADER) $(KERNEL)
 	mmd -i $(IMAGE)@@1M ::/EFI ::/EFI/BOOT ::/EFI/TINKEROS
 	mcopy -i $(IMAGE)@@1M $(LOADER) ::/EFI/BOOT/BOOTX64.EFI
 	mcopy -i $(IMAGE)@@1M $(KERNEL) ::/EFI/TINKEROS/KERNEL.ELF
-	mmd -i $(IMAGE)@@1M ::/REPO ::/REPO/hello ::/var ::/var/tink
+	mmd -i $(IMAGE)@@1M ::/BIN ::/REPO ::/REPO/hello ::/var ::/var/tink
+	mcopy -i $(IMAGE)@@1M $(USER_ELF) ::/BIN/hello
 	printf 'name: hello\nversion: 1.0.0\ndescription: demo package for tink\n' > $(BUILD_DIR)/pkg-meta.txt
 	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META

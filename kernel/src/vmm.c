@@ -48,6 +48,11 @@ static uint64_t *ensure_table(uint64_t *table, size_t index) {
 
 bool vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
                   uint64_t flags) {
+    return vmm_map_page_in(cr3_physical, virtual_address, physical_address, flags);
+}
+
+bool vmm_map_page_in(uint64_t pml4_physical, uint64_t virtual_address,
+                     uint64_t physical_address, uint64_t flags) {
     if ((virtual_address & (PMM_PAGE_SIZE - 1)) != 0) {
         return false;
     }
@@ -55,7 +60,7 @@ bool vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
         return false;
     }
 
-    uint64_t *pml4 = table_at(cr3_physical);
+    uint64_t *pml4 = table_at(pml4_physical);
     size_t i4 = (virtual_address >> 39) & 0x1FF;
     uint64_t *pdpt = ensure_table(pml4, i4);
     if (pdpt == NULL) {
@@ -154,6 +159,21 @@ bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
 
 static uint64_t heap_base_address;
 static uint64_t heap_end_address;
+
+uint64_t vmm_create_user_pml4(void) {
+    uint64_t new_pml4_phys = pmm_alloc_page();
+    if (new_pml4_phys == 0) {
+        return 0;
+    }
+    uint64_t *new_pml4 = table_at(new_pml4_phys);
+    memset(new_pml4, 0, PMM_PAGE_SIZE);
+
+    uint64_t *kernel_pml4 = table_at(cr3_physical);
+    for (size_t i = 256; i < 512; i++) {
+        new_pml4[i] = kernel_pml4[i];
+    }
+    return new_pml4_phys;
+}
 
 void vmm_set_heap_range(uint64_t base, uint64_t end) {
     heap_base_address = base;

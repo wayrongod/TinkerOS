@@ -16,11 +16,14 @@
 void vmm_init(const struct boot_info *info);
 bool vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
                   uint64_t flags);
+bool vmm_map_page_in(uint64_t pml4_physical, uint64_t virtual_address,
+                     uint64_t physical_address, uint64_t flags);
 void vmm_unmap_page(uint64_t virtual_address);
 bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
                    uint64_t page_count, uint64_t flags);
 
 void vmm_set_heap_range(uint64_t base, uint64_t end);
+uint64_t vmm_create_user_pml4(void);
 uint64_t vmm_heap_base(void);
 uint64_t vmm_heap_end(void);
 

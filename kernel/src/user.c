@@ -15,6 +15,8 @@
 #define USER_CODE_VA 0x0000000000400000ULL
 #define USER_STACK_VA 0x0000000000500000ULL
 
+uint64_t user_return_addr;
+
 static const uint8_t user_code[] = {
     0x48, 0xc7, 0xc0, 0x01, 0x00, 0x00, 0x00,
     0x48, 0xc7, 0xc7, 0x01, 0x00, 0x00, 0x00,
@@ -28,8 +30,7 @@ static const uint8_t user_code[] = {
 
 static void fill_user_code(uint8_t *page) {
     memset(page, 0x90, PMM_PAGE_SIZE);
-    size_t code_len = sizeof(user_code);
-    memcpy(page, user_code, code_len);
+    memcpy(page, user_code, sizeof(user_code));
     const char *msg = "Hello user\n";
     memcpy(page + 64, msg, 12);
 }

@@ -7,7 +7,6 @@ syscall_entry:
 
     pushq %r11
 
-    
     movq %r8, %r9
     movq %r10, %r8
     movq %rdx, %rcx
@@ -17,7 +16,15 @@ syscall_entry:
 
     call syscall_dispatch
 
+    cmpq $1, %rax
+    je .Lexit
+
     popq %r11
     movq syscall_saved_rip(%rip), %rcx
     movq syscall_user_rsp(%rip), %rsp
     sysretq
+
+.Lexit:
+    popq %r11
+    cli
+    hlt
