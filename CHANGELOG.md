@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PCI + ATA/AHCI block driver, filesystem and VFS.
 - Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
 
+## [0.7.0] - 2026-12-01
+
+### Added
+
+- Package manager `tink` with `list`, `info`, `install`, `remove` and
+  `installed`. Repository lives in `/REPO` on the ESP, manifests in
+  `/var/tink`. Install copies package files and records a manifest.
+
+### Changed
+
+- Demo package `hello` is shipped in the image.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
@@ -160,7 +172,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/wayrongod/TinkerOS/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wayrongod/TinkerOS/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wayrongod/TinkerOS/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/wayrongod/TinkerOS/compare/v0.4.0...v0.4.1

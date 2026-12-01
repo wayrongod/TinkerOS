@@ -158,7 +158,7 @@ void tink_install(const char *name) {
     
     size_t ml = strlen(manifest_path);
     if (ml + 10 < sizeof(manifest_path)) {
-        memcpy(manifest_path + ml, ".manifest", 10);
+        memcpy(manifest_path + ml, ".mft", 5);
     }
     if (manifest_len > 0) {
         if (!vfs_write(manifest_path, manifest, manifest_len)) {
@@ -181,7 +181,7 @@ void tink_remove(const char *name) {
     join_path(manifest_path, sizeof(manifest_path), TINK_DB, name);
     size_t ml = strlen(manifest_path);
     if (ml + 10 < sizeof(manifest_path)) {
-        memcpy(manifest_path + ml, ".manifest", 10);
+        memcpy(manifest_path + ml, ".mft", 5);
     }
 
     void *data = NULL;
@@ -231,8 +231,14 @@ void tink_installed(void) {
         char name[64];
         size_t len = strlen(entries[i].name);
         memcpy(name, entries[i].name, len + 1);
-        if (len > 9 && strcmp(name + len - 9, ".manifest") == 0) {
-            name[len - 9] = '\0';
+        if (len > 4) {
+            char *ext = name + len - 4;
+            if ((ext[0] == '.' ) &&
+                (ext[1] == 'm' || ext[1] == 'M') &&
+                (ext[2] == 'f' || ext[2] == 'F') &&
+                (ext[3] == 't' || ext[3] == 'T')) {
+                name[len - 4] = '\0';
+            }
         }
         kprintf("  %s\n", name);
     }
