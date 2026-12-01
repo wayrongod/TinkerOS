@@ -195,9 +195,6 @@ void kmain(struct boot_info *info) {
     vfs_init();
     kprintf("\\n");
 
-    kprintf("User test: entering ring 3...\\n");
-    user_test();
-
     shell_init(info);
     shell_run();
 }

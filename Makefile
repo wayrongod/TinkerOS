@@ -156,6 +156,11 @@ $(IMAGE): $(LOADER) $(KERNEL)
 	mmd -i $(IMAGE)@@1M ::/EFI ::/EFI/BOOT ::/EFI/TINKEROS
 	mcopy -i $(IMAGE)@@1M $(LOADER) ::/EFI/BOOT/BOOTX64.EFI
 	mcopy -i $(IMAGE)@@1M $(KERNEL) ::/EFI/TINKEROS/KERNEL.ELF
+	mmd -i $(IMAGE)@@1M ::/REPO ::/REPO/hello ::/var ::/var/tink
+	printf 'name: hello\nversion: 1.0.0\ndescription: demo package for tink\n' > $(BUILD_DIR)/pkg-meta.txt
+	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
+	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META
+	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-hello.txt ::/REPO/hello/hello.txt
 	@echo "  IMAGE   $@"
 
 dist: $(IMAGE)

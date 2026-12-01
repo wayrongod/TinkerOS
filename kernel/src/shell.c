@@ -17,6 +17,8 @@
 #include "serial.h"
 #include "string.h"
 #include "timer.h"
+#include "tink.h"
+#include "user.h"
 #include "version.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -110,6 +112,12 @@ static void print_help(void) {
     kprintf("  append P T append text T to file\n");
     kprintf("  rm P       remove file or empty dir\n");
     kprintf("  cp S D     copy file S to D\n");
+    kprintf("  tink list  list available packages\n");
+    kprintf("  tink info N  package metadata\n");
+    kprintf("  tink install N  install package\n");
+    kprintf("  tink remove N  remove package\n");
+    kprintf("  tink installed  list installed packages\n");
+    kprintf("  usertest       run ring-3 demonstration\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
@@ -507,6 +515,23 @@ static void execute_command(char *line) {
         rm_command(cursor);
     } else if (strcmp(command, "cp") == 0) {
         cp_command(cursor);
+    } else if (strcmp(command, "usertest") == 0) {
+        user_test();
+    } else if (strcmp(command, "tink") == 0) {
+        char *sub = next_argument(&cursor);
+        if (sub == NULL || strcmp(sub, "list") == 0) {
+            tink_list();
+        } else if (strcmp(sub, "info") == 0) {
+            tink_info(next_argument(&cursor));
+        } else if (strcmp(sub, "install") == 0) {
+            tink_install(next_argument(&cursor));
+        } else if (strcmp(sub, "remove") == 0) {
+            tink_remove(next_argument(&cursor));
+        } else if (strcmp(sub, "installed") == 0) {
+            tink_installed();
+        } else {
+            kprintf("tink: unknown subcommand '%s'\n", sub);
+        }
     } else if (strcmp(command, "heap") == 0) {
         print_heap();
     } else if (strcmp(command, "heaptest") == 0) {

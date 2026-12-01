@@ -17,4 +17,13 @@ bool fat32_write(const char *path, const void *data, uint64_t size);
 bool fat32_append(const char *path, const void *data, uint64_t size);
 bool fat32_remove(const char *path);
 
+typedef struct {
+    char name[64];
+    uint8_t attr;
+    uint32_t cluster;
+    uint32_t size;
+} fat32_entry_t;
+
+int fat32_readdir(const char *path, fat32_entry_t *entries, int max);
+
 #endif

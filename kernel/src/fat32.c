@@ -1059,3 +1059,72 @@ bool fat32_read_file(const char *path, void **data, uint64_t *size) {
     *data = buf;
     return true;
 }
+
+int fat32_readdir(const char *path, fat32_entry_t *entries, int max) {
+    if (!mounted || entries == NULL || max <= 0) {
+        return 0;
+    }
+
+    uint32_t cluster, size;
+    uint8_t attr;
+    if (!resolve_entry(path == NULL ? "/" : path, &cluster, &size, &attr)) {
+        return 0;
+    }
+    if (!(attr & 0x10)) {
+        return 0;
+    }
+
+    int count = 0;
+    uint8_t *data = kmalloc(cluster_size);
+    if (data == NULL) {
+        return 0;
+    }
+
+    uint32_t cur = cluster;
+    while (cur >= 2 && cur < 0x0FFFFFF8 && count < max) {
+        uint64_t lba = data_start + (uint64_t)(cur - 2) * sectors_per_cluster;
+        if (!ata_read_sectors(part_lba + lba, sectors_per_cluster, data)) {
+            kfree(data);
+            return count;
+        }
+        for (uint32_t off = 0; off < cluster_size && count < max; off += 32) {
+            uint8_t *entry = data + off;
+            if (entry[0] == 0) {
+                break;
+            }
+            if (entry[0] == 0xE5) continue;
+            if (entry[11] == 0x0F) continue;
+            if (entry[11] & 0x08) continue;
+
+            char name[64];
+            int ni = 0;
+            for (int i = 0; i < 8; i++) {
+                if (entry[i] != ' ') name[ni++] = (char)entry[i];
+            }
+            if (entry[8] != ' ') {
+                name[ni++] = '.';
+                for (int i = 8; i < 11; i++) {
+                    if (entry[i] != ' ') name[ni++] = (char)entry[i];
+                }
+            }
+            name[ni] = '\0';
+
+            if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))) {
+                continue;
+            }
+            if (name[0] == '\0') continue;
+
+            size_t nlen = strlen(name);
+            if (nlen >= sizeof(entries[count].name)) nlen = sizeof(entries[count].name) - 1;
+            memcpy(entries[count].name, name, nlen);
+            entries[count].name[nlen] = '\0';
+            entries[count].attr = entry[11];
+            entries[count].cluster = ((uint32_t)entry[20] << 16) | *(uint16_t *)(entry + 26);
+            entries[count].size = *(uint32_t *)(entry + 28);
+            count++;
+        }
+        cur = fat_entry(cur);
+    }
+    kfree(data);
+    return count;
+}
