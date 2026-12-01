@@ -10,6 +10,7 @@ struct interrupt_frame {
     uint64_t rip, cs, rflags, rsp, ss;
 };
 
+struct interrupt_frame *interrupt_dispatch(struct interrupt_frame *frame);
 void interrupts_init(void);
 void interrupts_enable(void);
 void interrupts_disable(void);

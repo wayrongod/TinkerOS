@@ -6,18 +6,18 @@
 [![Release build](https://github.com/wayrongod/TinkerOS/actions/workflows/release.yml/badge.svg)](https://github.com/wayrongod/TinkerOS/actions/workflows/release.yml)
 
 **TinkerOS** is a small Unix-like operating system for x86_64 written from
-scratch: its own UEFI loader, its own kernel, its own shell. No Limine, no
-GRUB and no `gnu-efi` in the image.
+scratch: its own UEFI loader, kernel, shell, filesystem and preemptive
+process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 
 **TinkerOS** — небольшая Unix-подобная ОС для x86_64, которую мы пишем с
 нуля: свой UEFI-загрузчик, своё ядро, свой shell. Загрузчик и ядро собраны
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.3.0
+TinkerOS 0.9.0
   ==================================================
   a small x86_64 operating system
-  GDT, TSS, IDT, PIC, PIT, PS/2, physical memory, shell
+  GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, shell
 ```
 
 ![TinkerOS boot](docs/screenshot.png)
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.8.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.9.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.8.0)
+## Что уже работает (0.9.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -119,14 +119,15 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] GPT-парсер: поиск ESP-раздела по type GUID
 - [x] Файловая система: FAT32 read/write на ESP, VFS, `ls`, `cat`, `mkdir`,
       `touch`, `write`, `append`, `rm`, `cp`
-- [x] Ring 3: user-сегменты в GDT, TSS (RSP0), отдельная user-страница кода
-      и стека, SYSCALL/SYSRET, `sys_write` и `sys_exit`
-- [x] Демонстрация: user-программа печатает `Hello user` через syscall и
-      завершается через `sys_exit`
+- [x] Ring 3: user-сегменты в GDT, TSS (RSP0), SYSCALL/SYSRET,
+      `sys_write` и `sys_exit`
 - [x] Пакетный менеджер `tink`: `list`, `info`, `install`, `remove`,
       `installed`; репозиторий `/REPO` на ESP, манифесты в `/var/tink`
 - [x] ELF64-загрузчик: `run PATH` загружает и запускает исполняемый файл
-      с диска (PT_LOAD, BSS, entry point)
+      с диска (PT_LOAD, BSS, entry point) в отдельном адресном пространстве
+- [x] Вытесняющий планировщик: round-robin на PIT 100 Гц и `int $0xff`,
+      `PROCESS_READY/RUNNING/WAITING/EXITED`, свой kernel stack и CR3 на процесс
+- [x] `runbg PATH`, `wait PID` и `ps` для фоновых ELF-процессов
 - [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `heap`, `heaptest`,
       `logo`, `pkg`,
       `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
@@ -172,8 +173,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.8.0-x86_64.img.xz
-sudo dd if=tinkeros-0.8.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.9.0-x86_64.img.xz
+sudo dd if=tinkeros-0.9.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -198,11 +199,14 @@ heap       статистика кучи ядра (kmalloc/kfree)
 heaptest   проверить kmalloc/kfree
 disks      информация об ATA-диске
 readsect N прочитать сектор N (hex-дамп)
-ls [PATH]  список каталога (FAT32, read-only)
-cat PATH   вывести файл (FAT32, read-only)
-run PATH   загрузить и запустить ELF64-программу
+ls [PATH]  список каталога (FAT32)
+cat PATH   вывести файл (FAT32)
+run PATH   загрузить и запустить ELF64-программу и дождаться выхода
+runbg PATH запустить ELF64-программу в фоне
+ps         список процессов и их CR3
+wait PID   дождаться выхода процесса
 logo       нарисовать Tinker-логотип
-pkg        list / info NAME / install NAME (пока без хранилища пакетов)
+tink       list / info NAME / install NAME / remove NAME / installed
 uptime     время с момента загрузки
 echo TEXT  напечатать текст
 clear      очистить экран
@@ -293,13 +297,14 @@ TinkerOS/
 │       ├── heap.c/.h        kmalloc/kfree, free list
 │       ├── ata.c/.h         ATA PIO: чтение/запись секторов
 │       ├── gpt.c/.h         парсер GPT, поиск ESP
-│       ├── fat32.c/.h       FAT32 read-only
+│       ├── fat32.c/.h       FAT32 read/write
 │       ├── vfs.c/.h         виртуальная ФС поверх FAT32
 │       ├── syscall.c/.h     SYSCALL/SYSRET, диспетчер
 │       ├── syscall_entry.S  вход в syscall
-│       ├── user.c/.h        тест ring 3
+│       ├── process.c/.h     таблица процессов
+│       ├── scheduler.c/.h   round-robin, CR3 и kernel stack processes
 │       ├── tink.c/.h        пакетный менеджер tink
-│       ├── elf.c/.h         ELF64-загрузчик
+│       ├── elf.c/.h         ELF64-загрузчик и запуск процессов
 │       ├── shell.c/.h       интерактивный shell
 │       ├── logo.c/.h        Tinker-логотип
 │       ├── version.h        версия ядра
@@ -320,24 +325,23 @@ TinkerOS/
 - Только UEFI x86_64, без BIOS и без ARM.
 - Ранний direct map покрывает первые 64 ГиБ физической памяти.
 - Физический аллокатор управляет только первыми 4 ГиБ.
-- ELF-загрузчик есть; нет планировщика, per-process адресных пространств
-  и своей ФС; `tink` работает с файлами FAT32 на ESP.
-- Прерывания идут через PIC; APIC/IOAPIC ещё нет.
-- Нет планировщика, драйверов диска и файловой системы.
-- `pkg` — только встроенный список пакетов; ставить пакеты пока некуда.
-- Page tables пока без user-бита, поэтому ring 3 ещё не запущен.
+- Файловая система — FAT32 на ESP; своей ФС пока нет.
+- Прерывания идут через PIC; APIC/IOAPIC и SMP ещё нет.
+- Планировщик одиноканальный: нет multicore, приоритетов и syscall-блокировок.
+- Процессы изолированы по user PML4, но kernel half общий для всех.
+- Инсталлятора, libc, user-space shell и GUI пока нет.
 
 ## Дорожная карта
 
 1. **Загрузка и вывод** — сделано, со своим UEFI-загрузчиком.
 2. **Прерывания** — сделано: GDT, TSS, IDT, PIC, PIT, исключения,
    PS/2-клавиатура.
-3. **Память** — физический аллокатор и HHDM готовы; дальше `kmalloc`,
-   map/unmap, W^X.
-4. **Драйверы** — диск (ATA/AHCI), PCI, RTC, затем USB и сеть.
-5. **Файловая система** — своя ФС и VFS, затем FAT32/ext2.
-6. **Процессы** — ring 3, syscall, планировщик, ELF64-загрузчик.
-7. **User space** — libc, init, shell, coreutils.
+3. **Память** — физический аллокатор, HHDM, map/unmap, W^X, куча,
+   guard pages, stack canary; дальше — расширение адресных пространств.
+4. **Драйверы** — ATA PIO готов; дальше PCI, AHCI, RTC, USB и сеть.
+5. **Файловая система** — VFS и FAT32 read/write готовы; дальше своя ФС.
+6. **Процессы** — ring 3, syscall, ELF64 и вытесняющий планировщик готовы.
+7. **User space** — libc, init, shell и coreutils вне ядра.
 8. **Реальное железо** — ACPI, APIC, USB, сеть, SMP.
 9. **Дистрибутив** — пакетный менеджер, репозиторий, установщик, GUI.
 

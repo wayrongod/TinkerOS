@@ -4,11 +4,11 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.8.0: вехи 1–2, 4 (ATA PIO), 6 (ring 3, syscall, ELF) и 9
-(`tink`) частично готовы, из вехи 3 готовы физический аллокатор, HHDM,
-map/unmap, W^X для кучи, `kmalloc`/`kfree`, guard pages и stack canary.
-Из вехи 5 готовы VFS и FAT32 read/write. Дальше — планировщик,
-per-process адреса, своя ФС.
+Текущий релиз — 0.9.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4) и 9
+(`tink`) готовы; из вехи 3 готовы физический аллокатор, HHDM, map/unmap,
+W^X, `kmalloc`/`kfree`, guard pages и stack canary. Дальше — APIC/SMP,
+своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -53,14 +53,15 @@ QEMU/OVMF: `help`, `mem`, `memtest`, `uptime`, `pkg list`, ввод с
 - [x] W^X для данных кучи: heap-страницы RW+NX
 - [x] `kmalloc`/`kfree` (first-fit free list, 16 байт, объединение блоков)
 - [x] Guard pages вокруг кучи и `-fstack-protector-strong`
-- [ ] Stack canary для всех стеков и per-process пространства
+- [x] Stack canary через глобальный guard, стабильный при смене CR3
 - [ ] Расширение page tables за пределы ранних 64 ГиБ
-- [ ] Отдельные адресные пространства для процессов
+- [x] Отдельные адресные пространства для процессов
 
 **Готово, когда:** можно выделить/освободить память, намеренно словить
 page fault, ядро переживает нагрузочный тест аллокатора. Проверено:
-`heap` и `heaptest` в shell, page fault с корректным `CR2`. Осталось:
-guard pages, canary, per-process пространства.
+`heap` и `heaptest` в shell, page fault с корректным `CR2`. Guard pages,
+canary и per-process пространства готовы. Осталось: расширение таблиц
+за пределы ранних 64 ГиБ.
 
 ## Веха 4. Драйверы
 
@@ -91,13 +92,16 @@ guard pages, canary, per-process пространства.
 - [x] Ring 3: user-сегменты, TSS (RSP0), user-страницы с PTE_USER
 - [x] `SYSCALL`/`SYSRET`, диспетчер (`sys_write`, `sys_exit`)
 - [x] Демонстрация user-программы: печать и корректный выход
-- [x] ELF64-загрузчик (`run PATH`)
-- [ ] Планировщик (round-robin, затем приоритеты)
-- [ ] `fork`, `exec`, `wait`, `exit`
+- [x] ELF64-загрузчик (`run PATH`, `runbg PATH`)
+- [x] Вытесняющий round-robin планировщик на PIT и `int $0xff`
+- [x] Per-process CR3, kernel stack и сохранённый interrupt frame
+- [x] `wait PID`, `exit` через `SYS_EXIT`, `ps`
+- [ ] `fork`, `exec` как системные вызовы (сейчас запуск делает `elf.c`)
 - [ ] Сигналы, pipe, файловые дескрипторы
 
 **Готово, когда:** две пользовательские программы работают одновременно,
-shell запускает внешние команды.
+shell запускает внешние команды. Проверено в QEMU/OVMF: `run /bin/hello`,
+`runbg /bin/work`, `ps`, `wait 1`, возврат в shell после выхода процесса.
 
 ## Веха 7. User space
 

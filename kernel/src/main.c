@@ -12,12 +12,12 @@
 #include "panic.h"
 #include "heap.h"
 #include "pmm.h"
+#include "scheduler.h"
 #include "serial.h"
 #include "vmm.h"
 #include "shell.h"
 #include "timer.h"
 #include "tinkeros/boot_info.h"
-#include "user.h"
 #include "version.h"
 #include "vfs.h"
 
@@ -138,6 +138,7 @@ void kmain(struct boot_info *info) {
     pmm_init(info);
     vmm_init(info);
     heap_init(info);
+    scheduler_init(info->boot_stack_top);
     interrupts_init();
 
     print_banner();
@@ -173,6 +174,7 @@ void kmain(struct boot_info *info) {
 
     kprintf("Interrupts : GDT, TSS, IDT, PIC, PIT %u Hz, PS/2 keyboard\n",
             TIMER_HZ);
+    kprintf("Scheduler  : preemptive round-robin, per-process page tables\n");
     kprintf("Memory     : physical allocator online, %lu MiB free\n",
             (unsigned long)(pmm_free_pages() * PMM_PAGE_SIZE / MIB));
     kprintf("Heap       : 0x%lx - 0x%lx (%lu MiB)\n",
@@ -184,16 +186,16 @@ void kmain(struct boot_info *info) {
     interrupts_enable();
 
     if (ata_init()) {
-        kprintf("Disk       : ATA, %lu sectors (%lu MiB), model '%s'\\n",
+        kprintf("Disk       : ATA, %lu sectors (%lu MiB), model '%s'\n",
                 (unsigned long)ata_sector_count(),
                 (unsigned long)(ata_sector_count() * ATA_SECTOR_SIZE / MIB),
                 ata_model());
     } else {
-        kprintf("Disk       : no ATA drive detected\\n");
+        kprintf("Disk       : no ATA drive detected\n");
     }
 
     vfs_init();
-    kprintf("\\n");
+    kprintf("\n");
 
     shell_init(info);
     shell_run();

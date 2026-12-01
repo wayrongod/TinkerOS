@@ -9,9 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
-- Guard pages, stack canaries and per-process address spaces.
-- PCI + ATA/AHCI block driver, filesystem and VFS.
-- Installer, real package repository for `tinkpkg`, ring 3 and framebuffer GUI.
+- APIC/IOAPIC, SMP, AHCI, RTC and USB.
+- Own filesystem, installer and framebuffer GUI.
+- User-space shell, libc and coreutils outside the kernel.
+
+## [0.9.0] - 2026-12-01
+
+### Added
+
+- Preemptive round-robin scheduler driven by the PIT tick and `int $0xff`.
+- Process table with `PROCESS_READY`, `RUNNING`, `WAITING` and `EXITED`
+  states, per-process kernel stacks and saved interrupt frames.
+- Per-process CR3: ELF tasks now get their own user PML4; kernel half is
+  shared, user mappings are created with `vmm_map_page_in()`.
+- `runbg PATH` starts an ELF executable without waiting, `wait PID` blocks
+  until a child exits, and `ps` lists process state and CR3.
+- `vmm_destroy_user_pml4()` releases user page tables on process exit.
+
+### Changed
+
+- `SYS_EXIT` requests scheduler exit instead of halting the CPU, so control
+  returns to the parent shell.
+- Stack canaries use the global guard symbol, which remains valid after CR3
+  switches.
 
 ## [0.8.0] - 2026-12-01
 
@@ -184,7 +204,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/wayrongod/TinkerOS/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wayrongod/TinkerOS/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wayrongod/TinkerOS/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wayrongod/TinkerOS/compare/v0.5.0...v0.6.0

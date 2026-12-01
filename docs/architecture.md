@@ -192,16 +192,32 @@ type GUID `C12A7328-...`. `fat32.c` монтирует FAT32 на найденн
 
 GDT содержит user-сегменты `GDT_USER_CODE` (0x30) и `GDT_USER_DATA` (0x28)
 с DPL 3. TSS.rsp0 задаётся через `gdt_set_kernel_stack()` и указывает на
-стек, выделенный в куче. SYSCALL/SYSRET настраиваются в `syscall.c`
+kernel stack текущего процесса. SYSCALL/SYSRET настраиваются в `syscall.c`
 через MSR (STAR, LSTAR, SFMASK, EFER.SCE); входной стаб `syscall_entry.S`
 сохраняет user RSP/RIP, переключается на kernel stack, вызывает
 `syscall_dispatch()` и делает `sysretq`. Диспетчер поддерживает `SYS_WRITE`
-(fd 1/2 → консоль) и `SYS_EXIT` (печать кода и halt).
+(fd 1/2 → консоль) и `SYS_EXIT` (переход в планировщик).
 
-`user.c` демонстрирует путь: выделяет user-страницы кода и стека, маппит
-их с PTE_USER, заполняет кодом, который делает `syscall` (write) и
-`syscall` (exit), и входит в ring 3 через `iretq`. SMAP отключается в
+`elf.c` читает ELF64 через VFS, проверяет заголовок, маппит `PT_LOAD`
+в отдельный user PML4 через `vmm_map_page_in()`, обнуляет BSS и строит
+синтетический `struct interrupt_frame` на kernel stack процесса. Возврат
+из `isr_common` через `iretq` переводит CPU в ring 3. SMAP отключается в
 `syscall_init()`, чтобы ядро могло читать user-буферы.
+
+## Процессы и планировщик
+
+`process.c` хранит до 16 процессов; pid 0 — kernel shell. У процесса есть
+состояние (`READY`, `RUNNING`, `WAITING`, `EXITED`), kernel stack в куче,
+свой PML4 и сохранённый interrupt frame. `run PATH` создаёт процесс и
+переводит shell в `WAITING`, `runbg PATH` оставляет shell готовым, а
+`wait PID` явно ждёт выхода выбранного процесса.
+
+Планировщик в `scheduler.c` вызывается на каждом тике PIT (IRQ0) и на
+`int $0xff` (вектор 255). Текущий frame сохраняется, выбирается следующий
+`READY`-процесс по кругу, переключаются CR3, TSS.RSP0 и `syscall_kernel_rsp`.
+При `SYS_EXIT` процесс помечается `EXITED`, просыпаются ожидающие его
+процессы, user-страницы и PML4 освобождаются. `ps` печатает pid, состояние
+и физический адрес CR3.
 
 ## Консоль, serial и ввод
 

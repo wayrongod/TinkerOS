@@ -7,18 +7,20 @@
 #include "elf.h"
 #include "gdt.h"
 #include "heap.h"
+#include "interrupts.h"
 #include "pmm.h"
+#include "process.h"
+#include "scheduler.h"
 #include "syscall.h"
 #include "tinkeros/boot_info.h"
-#include "user.h"
 #include "vfs.h"
 #include "vmm.h"
 
 #define ELF_MAGIC 0x464C457F
 #define PT_LOAD 1
 #define PF_X 1
-#define PF_W 2
-#define PF_R 4
+#define KERNEL_STACK_SIZE 16384ULL
+#define USER_STACK_VA 0x0000000000500000ULL
 
 typedef struct {
     unsigned char e_ident[16];
@@ -48,144 +50,205 @@ typedef struct {
     uint64_t p_align;
 } Elf64_Phdr;
 
-static uint64_t align_up_u64(uint64_t v, uint64_t a) {
-    return (v + a - 1) & ~(a - 1);
+static uint64_t align_up_u64(uint64_t value, uint64_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
 }
 
-static uint64_t align_down_u64(uint64_t v, uint64_t a) {
-    return v & ~(a - 1);
+static uint64_t align_down_u64(uint64_t value, uint64_t alignment) {
+    return value & ~(alignment - 1);
 }
 
-void elf_run(const char *path) {
-    
-    uint64_t cr4;
-    __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
-    cr4 &= ~(1ULL << 21);
-    __asm__ volatile("mov %0, %%cr4" :: "r"(cr4) : "memory");
+static uint64_t max_u64(uint64_t a, uint64_t b) {
+    return a > b ? a : b;
+}
 
+static uint64_t min_u64(uint64_t a, uint64_t b) {
+    return a < b ? a : b;
+}
+
+static void destroy_process(struct process *process) {
+    if (process == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < process->page_count; i++) {
+        if (process->pages[i] != 0) {
+            pmm_free_page(process->pages[i]);
+        }
+    }
+    if (process->kernel_stack_base != 0) {
+        kfree((void *)(uintptr_t)process->kernel_stack_base);
+    }
+    if (process->pml4 != 0) {
+        vmm_destroy_user_pml4(process->pml4);
+    }
+    process_release(process);
+}
+
+static bool map_process_page(struct process *process, uint64_t virtual_address,
+                             uint64_t flags, uint8_t **destination) {
+    uint64_t physical = pmm_alloc_page();
+    if (physical == 0) {
+        return false;
+    }
+    if (!process_add_page(process, physical)) {
+        pmm_free_page(physical);
+        return false;
+    }
+    if (!vmm_map_page_in(process->pml4, virtual_address, physical, flags)) {
+        return false;
+    }
+
+    uint8_t *page = (uint8_t *)(uintptr_t)(TINKEROS_HHDM_BASE + physical);
+    memset(page, 0, PMM_PAGE_SIZE);
+    if (destination != NULL) {
+        *destination = page;
+    }
+    return true;
+}
+
+int elf_spawn(const char *path, int wait) {
     if (path == NULL) {
         kprintf("run: usage: run PATH\n");
-        return;
+        return -1;
     }
 
     void *data = NULL;
     uint64_t size = 0;
     if (!vfs_read_file(path, &data, &size)) {
         kprintf("run: cannot read %s\n", path);
-        return;
+        return -1;
     }
 
     if (size < sizeof(Elf64_Ehdr)) {
         kprintf("run: file too small\n");
         kfree(data);
-        return;
+        return -1;
     }
 
     Elf64_Ehdr *ehdr = (Elf64_Ehdr *)data;
     if (*(uint32_t *)ehdr->e_ident != ELF_MAGIC) {
         kprintf("run: not an ELF file\n");
         kfree(data);
-        return;
+        return -1;
     }
     if (ehdr->e_machine != 62) {
         kprintf("run: not x86_64\n");
         kfree(data);
-        return;
+        return -1;
     }
     if (ehdr->e_type != 2 && ehdr->e_type != 3) {
         kprintf("run: not an executable (type %u)\n", ehdr->e_type);
         kfree(data);
-        return;
+        return -1;
     }
 
-    
-    void *kstack = kmalloc(8192);
+    struct process *process = process_alloc();
+    if (process == NULL) {
+        kprintf("run: too many processes\n");
+        kfree(data);
+        return -1;
+    }
+    process_set_name(process, path);
+    process->state = PROCESS_WAITING;
+
+    process->pml4 = vmm_create_user_pml4();
+    if (process->pml4 == 0) {
+        kprintf("run: cannot create page table\n");
+        kfree(data);
+        destroy_process(process);
+        return -1;
+    }
+
+    void *kstack = kmalloc((size_t)KERNEL_STACK_SIZE);
     if (kstack == NULL) {
         kprintf("run: out of memory\n");
         kfree(data);
-        return;
+        destroy_process(process);
+        return -1;
     }
-    syscall_kernel_rsp = (uint64_t)kstack + 8192;
-    gdt_set_kernel_stack(syscall_kernel_rsp);
+    process->kernel_stack_base = (uint64_t)(uintptr_t)kstack;
+    process->kernel_stack_top = process->kernel_stack_base + KERNEL_STACK_SIZE;
 
-    
-    uint64_t stack_phys = pmm_alloc_page();
-    if (stack_phys == 0) {
-        kprintf("run: out of memory\n");
-        kfree(data);
-        return;
-    }
-    uint64_t user_stack_va = 0x0000000000500000ULL;
-    if (!vmm_map_page(user_stack_va, stack_phys,
-                      VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER | VMM_FLAG_NX)) {
+    uint8_t *stack_page = NULL;
+    uint64_t stack_flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER | VMM_FLAG_NX;
+    if (!map_process_page(process, USER_STACK_VA, stack_flags, &stack_page)) {
         kprintf("run: cannot map user stack\n");
         kfree(data);
-        return;
+        destroy_process(process);
+        return -1;
     }
-    uint64_t user_stack_top = user_stack_va + PMM_PAGE_SIZE;
+    uint64_t user_stack_top = USER_STACK_VA + PMM_PAGE_SIZE;
 
-    
     uint64_t entry = ehdr->e_entry;
     for (uint16_t i = 0; i < ehdr->e_phnum; i++) {
-        Elf64_Phdr *phdr = (Elf64_Phdr *)((uint8_t *)data + ehdr->e_phoff +
-                                           i * ehdr->e_phentsize);
+        Elf64_Phdr *phdr = (Elf64_Phdr *)((uint8_t *)data + ehdr->e_phoff
+                                          + (size_t)i * ehdr->e_phentsize);
         if (phdr->p_type != PT_LOAD) {
             continue;
         }
 
         uint64_t va_start = align_down_u64(phdr->p_vaddr, PMM_PAGE_SIZE);
         uint64_t va_end = align_up_u64(phdr->p_vaddr + phdr->p_memsz, PMM_PAGE_SIZE);
-        uint64_t num_pages = (va_end - va_start) / PMM_PAGE_SIZE;
-
         uint64_t flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER;
-        if (!(phdr->p_flags & PF_X)) {
+        if ((phdr->p_flags & PF_X) == 0) {
             flags |= VMM_FLAG_NX;
         }
 
-        for (uint64_t pg = 0; pg < num_pages; pg++) {
-            uint64_t virt = va_start + pg * PMM_PAGE_SIZE;
-            uint64_t phys = pmm_alloc_page();
-            if (phys == 0) {
-                kprintf("run: out of memory\n");
-                kfree(data);
-                return;
-            }
-            if (!vmm_map_page(virt, phys, flags)) {
+        for (uint64_t va = va_start; va < va_end; va += PMM_PAGE_SIZE) {
+            uint8_t *page = NULL;
+            if (!map_process_page(process, va, flags, &page)) {
                 kprintf("run: cannot map segment\n");
                 kfree(data);
-                return;
+                destroy_process(process);
+                return -1;
             }
-        }
 
-        
-        uint8_t *dst = (uint8_t *)phdr->p_vaddr;
-        if (phdr->p_filesz > 0) {
-            memcpy(dst, (uint8_t *)data + phdr->p_offset, (size_t)phdr->p_filesz);
-        }
-        
-        if (phdr->p_memsz > phdr->p_filesz) {
-            memset(dst + phdr->p_filesz, 0, (size_t)(phdr->p_memsz - phdr->p_filesz));
+            uint64_t page_end = va + PMM_PAGE_SIZE;
+            uint64_t file_begin = max_u64(va, phdr->p_vaddr);
+            uint64_t file_end = min_u64(page_end, phdr->p_vaddr + phdr->p_filesz);
+            if (file_end > file_begin) {
+                uint64_t count = file_end - file_begin;
+                uint64_t source = phdr->p_offset + (file_begin - phdr->p_vaddr);
+                memcpy(page + (file_begin - va), (uint8_t *)data + source,
+                       (size_t)count);
+            }
+
+            uint64_t zero_begin = max_u64(va, phdr->p_vaddr + phdr->p_filesz);
+            uint64_t zero_end = min_u64(page_end, phdr->p_vaddr + phdr->p_memsz);
+            if (zero_end > zero_begin) {
+                memset(page + (zero_begin - va), 0,
+                       (size_t)(zero_end - zero_begin));
+            }
         }
     }
 
     kfree(data);
-
     syscall_init();
 
-    __asm__ volatile(
-        "subq $40, %%rsp\n"
-        "movq %4, 0(%%rsp)\n"
-        "movq %3, 8(%%rsp)\n"
-        "movq %2, 16(%%rsp)\n"
-        "movq %1, 24(%%rsp)\n"
-        "movq %0, 32(%%rsp)\n"
-        "iretq\n"
-        :
-        : "r"((uint64_t)GDT_USER_DATA_RPL3),
-          "r"(user_stack_top),
-          "r"(0x202ULL),
-          "r"((uint64_t)GDT_USER_CODE_RPL3),
-          "r"(entry)
-        : "memory"
-    );
+    struct interrupt_frame *frame = (struct interrupt_frame *)
+        (process->kernel_stack_top - sizeof(struct interrupt_frame));
+    memset(frame, 0, sizeof(*frame));
+    frame->rip = entry;
+    frame->cs = GDT_USER_CODE_RPL3;
+    frame->rflags = 0x202;
+    frame->rsp = user_stack_top;
+    frame->ss = GDT_USER_DATA_RPL3;
+    process->frame = frame;
+
+    int pid = process->pid;
+    if (wait) {
+        scheduler_wait_for(pid);
+    }
+    process->state = PROCESS_READY;
+    scheduler_yield();
+    return pid;
+}
+
+void elf_run(const char *path) {
+    elf_spawn(path, 1);
+}
+
+void elf_run_bg(const char *path) {
+    elf_spawn(path, 0);
 }

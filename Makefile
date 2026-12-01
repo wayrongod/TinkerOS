@@ -45,7 +45,7 @@ KERNEL_CFLAGS := \
     -std=gnu11 -O2 -g \
     -Wall -Wextra \
     -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing \
-    -fstack-protector-strong -fno-stack-clash-protection \
+    -fstack-protector-strong -mstack-protector-guard=global -fno-stack-clash-protection \
     -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fno-pic -fno-pie -fcf-protection=none \
     -m64 -march=x86-64 -mcmodel=kernel \

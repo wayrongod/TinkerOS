@@ -7,6 +7,7 @@
 #include "io.h"
 #include "keyboard.h"
 #include "panic.h"
+#include "scheduler.h"
 #include "string.h"
 #include "timer.h"
 
@@ -157,10 +158,14 @@ static void dump_exception(const struct interrupt_frame *frame) {
     hcf();
 }
 
-void interrupt_dispatch(struct interrupt_frame *frame) {
+struct interrupt_frame *interrupt_dispatch(struct interrupt_frame *frame) {
     if (frame->vector < 32) {
         dump_exception(frame);
-        return;
+        return frame;
+    }
+
+    if (frame->vector == 0xff) {
+        return scheduler_schedule(frame);
     }
 
     if (frame->vector < 48) {
@@ -168,15 +173,19 @@ void interrupt_dispatch(struct interrupt_frame *frame) {
 
         if (irq == 0) {
             timer_on_irq();
-        } else if (irq == 1) {
+            pic_eoi(irq);
+            return scheduler_schedule(frame);
+        }
+        if (irq == 1) {
             keyboard_on_irq();
         }
 
         pic_eoi(irq);
-        return;
+        return frame;
     }
 
     kprintf("spurious interrupt %lu\n", (unsigned long)frame->vector);
+    return frame;
 }
 
 void interrupts_init(void) {

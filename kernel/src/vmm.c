@@ -12,6 +12,7 @@
 #define PTE_PRESENT (1ULL << 0)
 #define PTE_WRITE   (1ULL << 1)
 #define PTE_USER    (1ULL << 2)
+#define PTE_HUGE    (1ULL << 7)
 #define PTE_NX      (1ULL << 63)
 #define PTE_ADDR_MASK 0x000ffffffffff000ULL
 
@@ -30,7 +31,7 @@ void vmm_init(const struct boot_info *info) {
 
 static uint64_t *ensure_table(uint64_t *table, size_t index) {
     if (table[index] & PTE_PRESENT) {
-        if (table[index] & (1ULL << 7)) {
+        if (table[index] & PTE_HUGE) {
             return NULL; 
         }
         return table_at(table[index] & PTE_ADDR_MASK);
@@ -80,10 +81,9 @@ bool vmm_map_page_in(uint64_t pml4_physical, uint64_t virtual_address,
     }
 
     size_t i2 = (virtual_address >> 21) & 0x1FF;
-    if (pd[i2] & (1ULL << 7)) {
-        
+    if (pd[i2] & PTE_HUGE) {
         uint64_t huge_phys = pd[i2] & 0xFFFFFFFFFFE00000ULL;
-        uint64_t hflags = pd[i2] & 0xFFF & ~(1ULL << 7);
+        uint64_t hflags = pd[i2] & 0xFFF & ~PTE_HUGE;
         uint64_t new_pt_phys = pmm_alloc_page();
         if (new_pt_phys == 0) {
             return false;
@@ -173,6 +173,51 @@ uint64_t vmm_create_user_pml4(void) {
         new_pml4[i] = kernel_pml4[i];
     }
     return new_pml4_phys;
+}
+
+void vmm_map_current_stack(uint64_t pml4_physical) {
+    uint64_t rsp;
+    __asm__ volatile("mov %%rsp, %0" : "=r"(rsp));
+
+    uint64_t page = rsp & ~(PMM_PAGE_SIZE - 1);
+    for (int i = 3; i >= 0; i--) {
+        uint64_t va = page - (uint64_t)i * PMM_PAGE_SIZE;
+        if (va >= 0x0000800000000000ULL) {
+            continue;
+        }
+        vmm_map_page_in(pml4_physical, va, va,
+                        VMM_FLAG_READ | VMM_FLAG_WRITE);
+    }
+}
+
+static void free_user_table(uint64_t physical, size_t level) {
+    uint64_t *table = table_at(physical);
+    for (size_t i = 0; i < 512; i++) {
+        uint64_t entry = table[i];
+        if ((entry & PTE_PRESENT) == 0 || (entry & PTE_HUGE) != 0) {
+            continue;
+        }
+        if (level < 3) {
+            free_user_table(entry & PTE_ADDR_MASK, level + 1);
+        }
+    }
+    pmm_free_page(physical);
+}
+
+void vmm_destroy_user_pml4(uint64_t pml4_physical) {
+    if (pml4_physical == 0 || pml4_physical == cr3_physical) {
+        return;
+    }
+
+    uint64_t *pml4 = table_at(pml4_physical);
+    for (size_t i = 0; i < 256; i++) {
+        uint64_t entry = pml4[i];
+        if ((entry & PTE_PRESENT) == 0 || (entry & PTE_HUGE) != 0) {
+            continue;
+        }
+        free_user_table(entry & PTE_ADDR_MASK, 1);
+    }
+    pmm_free_page(pml4_physical);
 }
 
 void vmm_set_heap_range(uint64_t base, uint64_t end) {

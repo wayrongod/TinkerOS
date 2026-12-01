@@ -15,11 +15,12 @@
 #include "logo.h"
 #include "panic.h"
 #include "pmm.h"
+#include "process.h"
+#include "scheduler.h"
 #include "serial.h"
 #include "string.h"
 #include "timer.h"
 #include "tink.h"
-#include "user.h"
 #include "version.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -39,7 +40,7 @@ static const struct package_info builtin_packages[] = {
     { "base",    "1.0.0", "TinkerOS filesystem hierarchy and init files" },
     { "kernel",  TINKEROS_VERSION, "TinkerOS x86_64 kernel and modules" },
     { "tinksh",  "0.1.0", "TinkerOS command shell" },
-    { "tinkpkg", "0.1.0", "TinkerOS package manager (early prototype)" },
+    { "tink",     "0.7.0", "TinkerOS package manager" },
 };
 
 static int read_character(void) {
@@ -56,6 +57,22 @@ static int read_character(void) {
 
         __asm__ volatile("sti; hlt" : : : "memory");
     }
+}
+
+static bool parse_pid(const char *text, int *result) {
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+
+    int value = 0;
+    for (const char *p = text; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+        value = value * 10 + (*p - '0');
+    }
+    *result = value;
+    return true;
 }
 
 static char *next_argument(char **cursor) {
@@ -118,8 +135,10 @@ static void print_help(void) {
     kprintf("  tink install N  install package\n");
     kprintf("  tink remove N  remove package\n");
     kprintf("  tink installed  list installed packages\n");
-    kprintf("  usertest       run ring-3 demonstration\n");
     kprintf("  run PATH       load and run an ELF64 executable\n");
+    kprintf("  runbg PATH     start an ELF64 executable in background\n");
+    kprintf("  ps             list processes\n");
+    kprintf("  wait PID       wait for a process to exit\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
@@ -480,6 +499,25 @@ static void package_command(char *arguments) {
     kprintf("pkg: unknown subcommand '%s'\n", subcommand);
 }
 
+static void wait_command(char *arguments) {
+    char *text = next_argument(&arguments);
+    int pid = 0;
+    if (text == NULL || !parse_pid(text, &pid)) {
+        kprintf("usage: wait PID\n");
+        return;
+    }
+
+    struct process *process = process_by_pid(pid);
+    if (process == NULL || process->state == PROCESS_EXITED
+     || process->state == PROCESS_FREE) {
+        kprintf("wait: no running process %d\n", pid);
+        return;
+    }
+
+    scheduler_wait_for(pid);
+    scheduler_yield();
+}
+
 static void execute_command(char *line) {
     char *cursor = line;
     char *command = next_argument(&cursor);
@@ -517,12 +555,16 @@ static void execute_command(char *line) {
         rm_command(cursor);
     } else if (strcmp(command, "cp") == 0) {
         cp_command(cursor);
-    } else if (strcmp(command, "usertest") == 0) {
-        user_return_addr = (uint64_t)__builtin_return_address(0);
-        user_test();
     } else if (strcmp(command, "run") == 0) {
         char *path = next_argument(&cursor);
         elf_run(path);
+    } else if (strcmp(command, "runbg") == 0) {
+        char *path = next_argument(&cursor);
+        elf_run_bg(path);
+    } else if (strcmp(command, "ps") == 0) {
+        scheduler_dump();
+    } else if (strcmp(command, "wait") == 0) {
+        wait_command(cursor);
     } else if (strcmp(command, "tink") == 0) {
         char *sub = next_argument(&cursor);
         if (sub == NULL || strcmp(sub, "list") == 0) {

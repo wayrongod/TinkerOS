@@ -80,6 +80,8 @@ struct boot_info {
     char loader_version[16];
 
     struct boot_memory_entry memory_map[TINKEROS_MAX_MEMMAP];
+
+    uint64_t boot_stack_top;
 };
 
 #endif

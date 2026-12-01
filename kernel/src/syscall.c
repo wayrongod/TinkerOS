@@ -5,6 +5,7 @@
 #include "gdt.h"
 #include "heap.h"
 #include "panic.h"
+#include "scheduler.h"
 #include "syscall.h"
 
 extern void syscall_entry(void);
@@ -68,8 +69,8 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
         }
         case SYS_EXIT: {
             kprintf("\n[user exited with code %lu]\n", (unsigned long)arg1);
-            __asm__ volatile("cli; hlt");
-            return 0;
+            scheduler_request_exit(arg1);
+            return 1;
         }
         default:
             return (uint64_t)-1;

@@ -7,6 +7,6 @@ static void sys_exit(int code) {
 }
 
 void _start(void) {
-    sys_write(1, "Hello from ELF!\n", 17);
+    sys_write(1, "Hello from ELF!\n", 16);
     sys_exit(0);
 }

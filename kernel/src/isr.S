@@ -94,6 +94,7 @@ isr_common:
     movq %rsp, %rbp
     andq $-16, %rsp
     call interrupt_dispatch
+    movq %rax, %rbp
     movq %rbp, %rsp
 
     popq %r15

@@ -1,0 +1,45 @@
+#ifndef TINKEROS_PROCESS_H
+#define TINKEROS_PROCESS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct interrupt_frame;
+
+#define PROCESS_MAX 16
+#define PROCESS_NAME_LEN 32
+#define PROCESS_MAX_PAGES 128
+
+enum process_state {
+    PROCESS_FREE,
+    PROCESS_READY,
+    PROCESS_RUNNING,
+    PROCESS_WAITING,
+    PROCESS_EXITED
+};
+
+struct process {
+    int pid;
+    enum process_state state;
+    char name[PROCESS_NAME_LEN];
+    uint64_t pml4;
+    uint64_t kernel_stack_base;
+    uint64_t kernel_stack_top;
+    struct interrupt_frame *frame;
+    int wait_pid;
+    uint64_t exit_code;
+    uint64_t pages[PROCESS_MAX_PAGES];
+    size_t page_count;
+};
+
+void process_table_init(void);
+struct process *process_alloc(void);
+void process_release(struct process *process);
+struct process *process_by_pid(int pid);
+struct process *process_at(size_t index);
+size_t process_index(const struct process *process);
+void process_set_name(struct process *process, const char *name);
+bool process_add_page(struct process *process, uint64_t physical);
+
+#endif

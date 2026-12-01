@@ -24,6 +24,8 @@ bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
 
 void vmm_set_heap_range(uint64_t base, uint64_t end);
 uint64_t vmm_create_user_pml4(void);
+void vmm_destroy_user_pml4(uint64_t pml4_physical);
+void vmm_map_current_stack(uint64_t pml4_physical);
 uint64_t vmm_heap_base(void);
 uint64_t vmm_heap_end(void);
 

@@ -716,6 +716,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     boot_info->magic = TINKEROS_BOOT_MAGIC;
     boot_info->version = TINKEROS_BOOT_VERSION;
     boot_info->header_size = sizeof(struct boot_info);
+    boot_info->boot_stack_top =
+        (stack_physical + 16 * PAGE_SIZE) & ~((uint64_t)0xF);
     boot_info->firmware = BOOT_FIRMWARE_EFI64;
     boot_info->hhdm_offset = TINKEROS_HHDM_BASE;
     boot_info->rsdp_address = find_rsdp();

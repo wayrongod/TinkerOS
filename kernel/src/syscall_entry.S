@@ -26,5 +26,6 @@ syscall_entry:
 
 .Lexit:
     popq %r11
+    int $0xff
     cli
     hlt
