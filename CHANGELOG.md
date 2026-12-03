@@ -11,7 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - APIC/IOAPIC, SMP, AHCI, RTC and USB.
 - Own filesystem, installer and framebuffer GUI.
-- User-space shell, libc and coreutils outside the kernel.
+- File writes, `fork`/`exec`, signals, pipes and coreutils.
+
+## [0.10.0] - 2026-12-04
+
+### Added
+
+- Shared syscall ABI in `include/tinkeros/syscall.h`: write, read, open,
+  close, lseek, getpid, yield, spawn, readdir, getproc, mkdir, create,
+  remove and clear.
+- Minimal user-space libc (`user/libc.c`): syscall wrappers, strings,
+  console output, integer/hex printing and line input.
+- User-space shell `/BIN/SH` with `help`, `echo`, `pid`, `ls`, `cat`,
+  `mkdir`, `touch`, `rm`, `run`, `runbg`, `ps`, `clear` and `exit`.
+- Per-process open-file table; file data is loaded through VFS and released
+  when the process exits.
+- Kernel shell command `user` (alias `sh`) that starts `/BIN/SH` in ring 3.
+
+### Changed
+
+- `syscall_entry.S` saves the user return state and argument registers on
+  the per-process kernel stack, so preemption during a syscall is safe.
+- `syscall_init()` runs once during boot instead of on every ELF launch.
+- The stale `pkg` mock was removed; `tink` is the only package manager.
+- `/BIN/HELLO` now uses the shared user-space libc.
 
 ## [0.9.0] - 2026-12-01
 
@@ -204,7 +227,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wayrongod/TinkerOS/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wayrongod/TinkerOS/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wayrongod/TinkerOS/compare/v0.6.0...v0.7.0

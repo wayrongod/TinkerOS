@@ -4,11 +4,12 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.9.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Текущий релиз — 0.10.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4) и 9
 (`tink`) готовы; из вехи 3 готовы физический аллокатор, HHDM, map/unmap,
-W^X, `kmalloc`/`kfree`, guard pages и stack canary. Дальше — APIC/SMP,
-своя ФС, installer и GUI.
+W^X, `kmalloc`/`kfree`, guard pages и stack canary; из вехи 7 готова
+минимальная libc и user-space shell `/BIN/SH`. Дальше — coreutils, запись
+файлов, `fork`/`exec`, APIC/SMP, своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -90,24 +91,32 @@ canary и per-process пространства готовы. Осталось: �
 ## Веха 6. Процессы и системные вызовы
 
 - [x] Ring 3: user-сегменты, TSS (RSP0), user-страницы с PTE_USER
-- [x] `SYSCALL`/`SYSRET`, диспетчер (`sys_write`, `sys_exit`)
-- [x] Демонстрация user-программы: печать и корректный выход
+- [x] `SYSCALL`/`SYSRET`, общий ABI в `include/tinkeros/syscall.h`
+- [x] `SYS_WRITE`, `SYS_READ`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_LSEEK`,
+      `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
+      `SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR`, `SYS_EXIT`
+- [x] Per-process таблица открытых файлов с очисткой при выходе
 - [x] ELF64-загрузчик (`run PATH`, `runbg PATH`)
 - [x] Вытесняющий round-robin планировщик на PIT и `int $0xff`
 - [x] Per-process CR3, kernel stack и сохранённый interrupt frame
 - [x] `wait PID`, `exit` через `SYS_EXIT`, `ps`
+- [ ] Запись файлов через syscall (`open` с `O_WRONLY`/`O_CREAT`)
 - [ ] `fork`, `exec` как системные вызовы (сейчас запуск делает `elf.c`)
-- [ ] Сигналы, pipe, файловые дескрипторы
+- [ ] Сигналы и pipe
 
 **Готово, когда:** две пользовательские программы работают одновременно,
 shell запускает внешние команды. Проверено в QEMU/OVMF: `run /bin/hello`,
-`runbg /bin/work`, `ps`, `wait 1`, возврат в shell после выхода процесса.
+`runbg /bin/work`, `ps`, `wait 1`, возврат в shell после выхода процесса;
+user-space `/BIN/SH` читает файлы, создаёт каталоги и запускает ELF.
 
 ## Веха 7. User space
 
-- [ ] Своя libc или порт musl
-- [ ] `init`, shell (свой или порт dash)
-- [ ] coreutils: `ls`, `cat`, `cp`, `mv`, `rm`, `ps`
+- [x] Своя минимальная libc (`user/libc.c`)
+- [x] User-space shell `/BIN/SH` с базовыми командами
+- [x] `open`/`read`/`close`/`readdir`/`spawn`/`getpid`/`yield`
+- [ ] Запись файлов из user space
+- [ ] `init` и автоматический старт user space при загрузке
+- [ ] coreutils: `cp`, `mv`, `ps`, `mkdir`, `rm` как отдельные программы
 - [ ] Редактор, компилятор (tinycc/порт gcc)
 - [ ] Динамический линкер
 

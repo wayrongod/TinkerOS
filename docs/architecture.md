@@ -192,17 +192,32 @@ type GUID `C12A7328-...`. `fat32.c` монтирует FAT32 на найденн
 
 GDT содержит user-сегменты `GDT_USER_CODE` (0x30) и `GDT_USER_DATA` (0x28)
 с DPL 3. TSS.rsp0 задаётся через `gdt_set_kernel_stack()` и указывает на
-kernel stack текущего процесса. SYSCALL/SYSRET настраиваются в `syscall.c`
-через MSR (STAR, LSTAR, SFMASK, EFER.SCE); входной стаб `syscall_entry.S`
-сохраняет user RSP/RIP, переключается на kernel stack, вызывает
-`syscall_dispatch()` и делает `sysretq`. Диспетчер поддерживает `SYS_WRITE`
-(fd 1/2 → консоль) и `SYS_EXIT` (переход в планировщик).
+kernel stack текущего процесса. SYSCALL/SYSRET настраиваются один раз в
+`syscall_init()` при загрузке через MSR (STAR, LSTAR, SFMASK, EFER.SCE).
+Входной стаб `syscall_entry.S` сохраняет user RSP, RIP, RFLAGS и все
+регистры аргументов на kernel stack процесса, переключается на него,
+вызывает `syscall_dispatch()` и делает `sysretq`. Так как состояние лежит
+на стеке процесса, вытеснение во время syscall не портит возврат.
+
+Общий ABI вынесен в `include/tinkeros/syscall.h`. Диспетчер поддерживает
+`SYS_WRITE`, `SYS_READ`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_LSEEK`,
+`SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
+`SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR` и `SYS_EXIT`.
+`SYS_READ` с fd 0 читает клавиатуру или serial, `SYS_OPEN` загружает файл
+через VFS и кладёт его в per-process таблицу открытых файлов.
 
 `elf.c` читает ELF64 через VFS, проверяет заголовок, маппит `PT_LOAD`
 в отдельный user PML4 через `vmm_map_page_in()`, обнуляет BSS и строит
 синтетический `struct interrupt_frame` на kernel stack процесса. Возврат
 из `isr_common` через `iretq` переводит CPU в ring 3. SMAP отключается в
 `syscall_init()`, чтобы ядро могло читать user-буферы.
+
+Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
+чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO` и `/BIN/SH` —
+user-space shell с командами `help`, `echo`, `pid`, `ls`, `cat`, `mkdir`,
+`touch`, `rm`, `run`, `runbg`, `ps`, `clear` и `exit`. Из kernel shell его
+запускает команда `user` (синоним `sh`), а `run /bin/sh` делает то же
+самое через ELF-загрузчик.
 
 ## Процессы и планировщик
 
@@ -216,8 +231,10 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `int $0xff` (вектор 255). Текущий frame сохраняется, выбирается следующий
 `READY`-процесс по кругу, переключаются CR3, TSS.RSP0 и `syscall_kernel_rsp`.
 При `SYS_EXIT` процесс помечается `EXITED`, просыпаются ожидающие его
-процессы, user-страницы и PML4 освобождаются. `ps` печатает pid, состояние
-и физический адрес CR3.
+процессы, закрываются файлы, освобождаются user-страницы и PML4. `ps`
+печатает pid, состояние и физический адрес CR3. Таблица открытых файлов
+живёт в `struct process` (до 8 fd начиная с 3) и очищается вместе с
+процессом.
 
 ## Консоль, serial и ввод
 
@@ -248,7 +265,14 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - `timer.c` — тики PIT и uptime.
 - `keyboard.c` — PS/2, set 1, ring buffer.
 - `pmm.c` — bitmap-аллокатор физических страниц.
-- `shell.c` — командный интерпретатор и встроенные команды.
+- `shell.c` — kernel shell: команды, ввод, запуск user space.
+- `syscall.c` / `syscall_entry.S` — MSR, SYSCALL-стаб и диспетчер.
+- `elf.c` — ELF64-загрузчик и создание процессов из файла.
+- `scheduler.c` — round-robin, переключение CR3/стека, выход процессов.
+- `process.c` — таблица процессов, страницы и открытые файлы.
+- `vfs.c` / `fat32.c` — VFS и FAT32 read/write.
+- `pmm.c` / `vmm.c` / `heap.c` — физическая и виртуальная память, куча.
+- `ata.c` — ATA PIO.
 - `logo.c` — Tinker-логотип из fastfetch.
 - `cpu.c` — CPUID: vendor и brand.
 - `panic.c` — `panic()` с сообщением и `hcf()`.
@@ -270,15 +294,14 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 ## Ограничения и следующий шаг
 
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
-- Page tables пока без W^X и без user-бита.
-- ELF64-загрузчик (`elf.c`) читает файл с диска, маппит PT_LOAD-сегменты
-  с правами R/W/X и user, обнуляет BSS, выделяет user-стек и входит в
-  ring 3 через `iretq`. `run PATH` в shell.
-- `tink` — простой пакетный менеджер поверх FAT32. Нет планировщика и
-  per-process адресных пространств.
-- PIC вместо APIC/IOAPIC; SMP нет.
-- Нет драйвера диска, файловой системы и планировщика.
+- Файлы из user space пока только читаются; `SYS_WRITE` пишет в консоль,
+  а не в файл.
+- Нет `fork`, `exec`, сигналов, pipe и полноценных fd поверх VFS.
+- Kernel half общий для всех процессов; user half изолирован по PML4.
+- PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
+- `tink` работает поверх FAT32, своей ФС пока нет.
 - Secure Boot не поддерживается: загрузчик не подписан.
+- Инсталлятора, полноценной libc, coreutils и GUI пока нет.
 
-Следующий шаг: ELF-загрузчик, планировщик, per-process адресные пространства.
-После этого — своя ФС, APIC, SMP и framebuffer GUI.
+Следующий шаг: запись файлов из user space, `fork`/`exec`, signals/pipes,
+coreutils, затем своя ФС, installer, APIC/SMP и framebuffer GUI.

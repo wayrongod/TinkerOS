@@ -11,7 +11,6 @@
 #include "pmm.h"
 #include "process.h"
 #include "scheduler.h"
-#include "syscall.h"
 #include "tinkeros/boot_info.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -224,7 +223,6 @@ int elf_spawn(const char *path, int wait) {
     }
 
     kfree(data);
-    syscall_init();
 
     struct interrupt_frame *frame = (struct interrupt_frame *)
         (process->kernel_stack_top - sizeof(struct interrupt_frame));

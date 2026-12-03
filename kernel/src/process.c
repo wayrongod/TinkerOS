@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "heap.h"
+
 static struct process processes[PROCESS_MAX];
 static int next_pid = 1;
 
@@ -82,4 +84,18 @@ bool process_add_page(struct process *process, uint64_t physical) {
 
     process->pages[process->page_count++] = physical;
     return true;
+}
+
+void process_close_files(struct process *process) {
+    if (process == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < PROCESS_MAX_FILES; i++) {
+        struct process_file *file = &process->files[i];
+        if (file->data != NULL) {
+            kfree(file->data);
+        }
+        memset(file, 0, sizeof(*file));
+    }
 }

@@ -74,6 +74,8 @@ static void release_resources(struct process *process) {
         return;
     }
 
+    process_close_files(process);
+
     for (size_t i = 0; i < process->page_count; i++) {
         if (process->pages[i] != 0) {
             pmm_free_page(process->pages[i]);
@@ -134,6 +136,7 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         current->exit_code = requested_exit_code;
         exit_requested = 0;
         requested_exit_code = 0;
+        syscall_exit_requested = 0;
     } else if (current->state == PROCESS_RUNNING) {
         current->state = PROCESS_READY;
     }

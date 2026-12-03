@@ -1,31 +1,48 @@
 .global syscall_entry
 syscall_entry:
-    movq %rax, syscall_saved_num(%rip)
-    movq %rcx, syscall_saved_rip(%rip)
-    movq %rsp, syscall_user_rsp(%rip)
+    pushq %r10
+    movq %rsp, %r10
     movq syscall_kernel_rsp(%rip), %rsp
-
+    pushq %r10
+    pushq %rcx
     pushq %r11
+    pushq %rdi
+    pushq %rsi
+    pushq %rdx
+    pushq %r8
+    pushq %r9
+    movq (%r10), %r10
+    pushq %r10
+    movq $0, syscall_exit_requested(%rip)
+    cld
 
     movq %r8, %r9
     movq %r10, %r8
     movq %rdx, %rcx
     movq %rsi, %rdx
     movq %rdi, %rsi
-    movq syscall_saved_num(%rip), %rdi
+    movq %rax, %rdi
 
     call syscall_dispatch
 
-    cmpq $1, %rax
-    je .Lexit
+    cmpq $0, syscall_exit_requested(%rip)
+    jne .Lexit
 
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rdx
+    popq %rsi
+    popq %rdi
     popq %r11
-    movq syscall_saved_rip(%rip), %rcx
-    movq syscall_user_rsp(%rip), %rsp
+    popq %rcx
+    popq %r10
+    leaq 8(%r10), %rsp
     sysretq
 
 .Lexit:
-    popq %r11
     int $0xff
     cli
     hlt
+
+    .section .note.GNU-stack,"",@progbits

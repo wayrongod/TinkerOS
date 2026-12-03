@@ -3,13 +3,10 @@
 
 #include <stdint.h>
 
-#define SYS_WRITE 1
-#define SYS_EXIT  2
+#include <tinkeros/syscall.h>
 
 extern uint64_t syscall_kernel_rsp;
-extern uint64_t syscall_user_rsp;
-extern uint64_t syscall_saved_rip;
-extern uint64_t syscall_saved_num;
+extern uint64_t syscall_exit_requested;
 
 void syscall_init(void);
 uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,

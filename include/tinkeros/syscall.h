@@ -1,0 +1,53 @@
+#ifndef TINKEROS_SYSCALL_ABI_H
+#define TINKEROS_SYSCALL_ABI_H
+
+#include <stdint.h>
+
+#define SYS_WRITE 1
+#define SYS_EXIT 2
+#define SYS_READ 3
+#define SYS_OPEN 4
+#define SYS_CLOSE 5
+#define SYS_LSEEK 6
+#define SYS_GETPID 7
+#define SYS_YIELD 8
+#define SYS_SPAWN 9
+#define SYS_READDIR 10
+#define SYS_GETPROC 11
+#define SYS_MKDIR 12
+#define SYS_CREATE 13
+#define SYS_REMOVE 14
+#define SYS_CLEAR 15
+
+#define TINKER_OPEN_READ 0
+#define TINKER_OPEN_WRITE 1
+#define TINKER_OPEN_CREATE 2
+#define TINKER_OPEN_TRUNC 4
+#define TINKER_OPEN_APPEND 8
+
+#define TINKER_SEEK_SET 0
+#define TINKER_SEEK_CUR 1
+#define TINKER_SEEK_END 2
+
+#define TINKER_PROCESS_FREE 0
+#define TINKER_PROCESS_READY 1
+#define TINKER_PROCESS_RUNNING 2
+#define TINKER_PROCESS_WAITING 3
+#define TINKER_PROCESS_EXITED 4
+
+#define TINKER_ATTR_DIRECTORY 0x10
+
+struct tinker_dirent {
+    char name[64];
+    uint32_t size;
+    uint32_t attr;
+};
+
+struct tinker_procinfo {
+    int pid;
+    int state;
+    char name[32];
+    uint64_t pml4;
+};
+
+#endif

@@ -30,19 +30,6 @@
 
 static uint64_t hhdm_offset;
 
-struct package_info {
-    const char *name;
-    const char *version;
-    const char *description;
-};
-
-static const struct package_info builtin_packages[] = {
-    { "base",    "1.0.0", "TinkerOS filesystem hierarchy and init files" },
-    { "kernel",  TINKEROS_VERSION, "TinkerOS x86_64 kernel and modules" },
-    { "tinksh",  "0.1.0", "TinkerOS command shell" },
-    { "tink",     "0.7.0", "TinkerOS package manager" },
-};
-
 static int read_character(void) {
     for (;;) {
         int character = keyboard_getchar();
@@ -137,12 +124,12 @@ static void print_help(void) {
     kprintf("  tink installed  list installed packages\n");
     kprintf("  run PATH       load and run an ELF64 executable\n");
     kprintf("  runbg PATH     start an ELF64 executable in background\n");
+    kprintf("  user           start the user-space shell /bin/sh\n");
     kprintf("  ps             list processes\n");
     kprintf("  wait PID       wait for a process to exit\n");
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
-    kprintf("  pkg        package manager commands\n");
     kprintf("  uptime     time since boot\n");
     kprintf("  echo TEXT  print TEXT\n");
     kprintf("  clear      clear the screen\n");
@@ -437,66 +424,8 @@ static void print_info(void) {
             TIMER_HZ);
     kprintf("  HHDM:   0x%lx\n", (unsigned long)hhdm_offset);
     print_memory();
-    kprintf("  pkg:    built-in package list only, no package store yet\n");
-}
-
-static void package_command(char *arguments) {
-    char *subcommand = next_argument(&arguments);
-
-    if (subcommand == NULL || strcmp(subcommand, "list") == 0) {
-        kprintf("Name / version / description\n");
-        for (size_t i = 0;
-             i < sizeof(builtin_packages) / sizeof(builtin_packages[0]);
-             i++) {
-            kprintf("  %s %s - %s\n",
-                    builtin_packages[i].name,
-                    builtin_packages[i].version,
-                    builtin_packages[i].description);
-        }
-        return;
-    }
-
-    if (strcmp(subcommand, "info") == 0) {
-        char *name = next_argument(&arguments);
-        if (name == NULL) {
-            kprintf("usage: pkg info NAME\n");
-            return;
-        }
-
-        for (size_t i = 0;
-             i < sizeof(builtin_packages) / sizeof(builtin_packages[0]);
-             i++) {
-            if (strcmp(name, builtin_packages[i].name) == 0) {
-                kprintf("Name:        %s\n", builtin_packages[i].name);
-                kprintf("Version:     %s\n", builtin_packages[i].version);
-                kprintf("Description: %s\n", builtin_packages[i].description);
-                return;
-            }
-        }
-
-        kprintf("pkg: package '%s' not found\n", name);
-        return;
-    }
-
-    if (strcmp(subcommand, "install") == 0) {
-        char *name = next_argument(&arguments);
-        if (name == NULL) {
-            kprintf("usage: pkg install NAME\n");
-            return;
-        }
-
-        kprintf("pkg: package store is not mounted yet.\n");
-        kprintf("pkg: '%s' will be installable after the block driver,\n", name);
-        kprintf("pkg: filesystem and user-space package tools are finished.\n");
-        return;
-    }
-
-    if (strcmp(subcommand, "help") == 0) {
-        kprintf("usage: pkg [list | info NAME | install NAME]\n");
-        return;
-    }
-
-    kprintf("pkg: unknown subcommand '%s'\n", subcommand);
+    kprintf("  user:   /bin/sh, /bin/hello in ring 3\n");
+    kprintf("  tink:   /REPO repository, manifests in /var/tink\n");
 }
 
 static void wait_command(char *arguments) {
@@ -561,6 +490,9 @@ static void execute_command(char *line) {
     } else if (strcmp(command, "runbg") == 0) {
         char *path = next_argument(&cursor);
         elf_run_bg(path);
+    } else if (strcmp(command, "user") == 0
+            || strcmp(command, "sh") == 0) {
+        elf_run("/bin/sh");
     } else if (strcmp(command, "ps") == 0) {
         scheduler_dump();
     } else if (strcmp(command, "wait") == 0) {
@@ -586,8 +518,6 @@ static void execute_command(char *line) {
         heap_test();
     } else if (strcmp(command, "logo") == 0) {
         logo_draw();
-    } else if (strcmp(command, "pkg") == 0) {
-        package_command(cursor);
     } else if (strcmp(command, "uptime") == 0) {
         kprintf("up %lu s (%lu ticks)\n",
                 (unsigned long)timer_uptime_seconds(),

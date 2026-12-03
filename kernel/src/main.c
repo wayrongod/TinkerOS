@@ -14,6 +14,7 @@
 #include "pmm.h"
 #include "scheduler.h"
 #include "serial.h"
+#include "syscall.h"
 #include "vmm.h"
 #include "shell.h"
 #include "timer.h"
@@ -140,6 +141,7 @@ void kmain(struct boot_info *info) {
     heap_init(info);
     scheduler_init(info->boot_stack_top);
     interrupts_init();
+    syscall_init();
 
     print_banner();
 

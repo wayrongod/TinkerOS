@@ -14,10 +14,10 @@ process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.9.0
+TinkerOS 0.10.0
   ==================================================
   a small x86_64 operating system
-  GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, shell
+  GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
 ```
 
 ![TinkerOS boot](docs/screenshot.png)
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.9.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.10.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.9.0)
+## Что уже работает (0.10.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -120,7 +120,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] Файловая система: FAT32 read/write на ESP, VFS, `ls`, `cat`, `mkdir`,
       `touch`, `write`, `append`, `rm`, `cp`
 - [x] Ring 3: user-сегменты в GDT, TSS (RSP0), SYSCALL/SYSRET,
-      `sys_write` и `sys_exit`
+      `SYS_WRITE`, `SYS_READ`, `SYS_EXIT`, файловые и process-syscall'ы
 - [x] Пакетный менеджер `tink`: `list`, `info`, `install`, `remove`,
       `installed`; репозиторий `/REPO` на ESP, манифесты в `/var/tink`
 - [x] ELF64-загрузчик: `run PATH` загружает и запускает исполняемый файл
@@ -128,9 +128,12 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] Вытесняющий планировщик: round-robin на PIT 100 Гц и `int $0xff`,
       `PROCESS_READY/RUNNING/WAITING/EXITED`, свой kernel stack и CR3 на процесс
 - [x] `runbg PATH`, `wait PID` и `ps` для фоновых ELF-процессов
-- [x] Интерактивный shell: `help`, `info`, `mem`, `memtest`, `heap`, `heaptest`,
-      `logo`, `pkg`,
-      `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
+- [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `open/read/close`,
+      `readdir`, `spawn`, `getpid`, `yield`, `mkdir`, `create`, `remove`
+- [x] User shell: `help`, `echo`, `pid`, `ls`, `cat`, `mkdir`, `touch`, `rm`,
+      `run`, `runbg`, `ps`, `clear`, `exit`
+- [x] Интерактивный kernel shell: `help`, `info`, `mem`, `memtest`, `heap`,
+      `heaptest`, `logo`, `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
 - [x] Tinker-логотип из fastfetch в ядре
 - [x] Panic/halt и намеренный page fault с внятным дампом
 - [x] Воспроизводимые релизы: `VERSION`, `CHANGELOG.md`, `make dist`, CI
@@ -158,9 +161,10 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 Для сборки образа OVMF не нужен. Ядро и загрузчик собираются без
 стандартной библиотеки и без внешних runtime-зависимостей.
 
-Проверено на QEMU 11.1.2 + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.3.0`, ядро получает карту памяти и
-framebuffer 1280×800, поднимает прерывания и входит в shell.
+Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
+загрузчик — `TinkerOS UEFI 0.10.0`, ядро получает карту памяти и
+framebuffer, поднимает прерывания, входит в kernel shell и запускает
+user-space shell `/BIN/SH`.
 
 Если QEMU с `-enable-kvm -cpu host` зависает ещё до загрузчика, запускай
 без KVM (как `make run`) или с `-cpu max`: это особенность связки
@@ -173,8 +177,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.9.0-x86_64.img.xz
-sudo dd if=tinkeros-0.9.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.10.0-x86_64.img.xz
+sudo dd if=tinkeros-0.10.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -203,6 +207,7 @@ ls [PATH]  список каталога (FAT32)
 cat PATH   вывести файл (FAT32)
 run PATH   загрузить и запустить ELF64-программу и дождаться выхода
 runbg PATH запустить ELF64-программу в фоне
+user       запустить user-space shell /BIN/SH
 ps         список процессов и их CR3
 wait PID   дождаться выхода процесса
 logo       нарисовать Tinker-логотип
@@ -217,6 +222,42 @@ halt       остановить CPU
 
 Ввод принимается и с PS/2-клавиатуры, и с COM1, поэтому shell работает
 и в графическом окне QEMU, и в `make run-headless` через терминал.
+
+## User-space shell
+
+`user` (или `run /bin/sh`) запускает `/BIN/SH` в ring 3. Он работает
+поверх минимальной libc и syscall-интерфейса:
+
+```
+help       список команд
+echo TEXT  напечатать текст
+pid        pid текущего процесса
+ls [PATH]  список каталога
+cat PATH   вывести файл
+mkdir PATH создать каталог
+touch PATH создать пустой файл
+rm PATH    удалить файл или пустой каталог
+run PATH   запустить ELF и дождаться выхода
+runbg PATH запустить ELF в фоне
+ps         список процессов
+clear      очистить экран
+exit       выйти в kernel shell
+```
+
+Например:
+
+```text
+tinker@tinkeros:/# user
+TinkerOS user shell
+tinker@tinkeros:~$ ls /BIN
+26656 HELLO
+35288 SH
+tinker@tinkeros:~$ cat /REPO/HELLO/HELLO.TXT
+Hello from tink package
+tinker@tinkeros:~$ run /bin/hello
+Hello from ELF!
+[user exited with code 0]
+```
 
 ## Версии и релизы
 
@@ -270,7 +311,8 @@ TinkerOS/
 ├── .github/workflows/
 │   └── release.yml          сборка и публикация по тегу v*
 ├── include/tinkeros/
-│   └── boot_info.h          общий контракт загрузчика и ядра
+│   ├── boot_info.h          общий контракт загрузчика и ядра
+│   └── syscall.h            ABI syscall'ов и struct'ы для user space
 ├── loader/
 │   ├── efi.h                минимальные UEFI-структуры
 │   ├── main.c               ELF-загрузчик, GOP, память, ExitBootServices
@@ -312,6 +354,10 @@ TinkerOS/
 │       ├── string.c/.h      memset/memcpy/memmove/strcmp/...
 │       ├── io.h             port I/O
 │       └── font8x8_basic.h  public domain шрифт
+├── user/
+│   ├── libc.c/.h            минимальная libc и обёртки syscall'ов
+│   ├── sh.c                 user-space shell
+│   └── hello.c              демонстрационная ELF-программа
 ├── docs/
 │   ├── architecture.md      как устроены загрузка, прерывания и память
 │   ├── roadmap.md           план разработки
@@ -329,7 +375,10 @@ TinkerOS/
 - Прерывания идут через PIC; APIC/IOAPIC и SMP ещё нет.
 - Планировщик одиноканальный: нет multicore, приоритетов и syscall-блокировок.
 - Процессы изолированы по user PML4, но kernel half общий для всех.
-- Инсталлятора, libc, user-space shell и GUI пока нет.
+- User space умеет читать файлы и менять каталоги, но записи в файлы через
+  syscall пока нет.
+- Нет `fork`, `exec`, сигналов, pipe и файловых дескрипторов поверх VFS.
+- Инсталлятора, полноценной libc, coreutils и GUI пока нет.
 
 ## Дорожная карта
 
@@ -341,7 +390,8 @@ TinkerOS/
 4. **Драйверы** — ATA PIO готов; дальше PCI, AHCI, RTC, USB и сеть.
 5. **Файловая система** — VFS и FAT32 read/write готовы; дальше своя ФС.
 6. **Процессы** — ring 3, syscall, ELF64 и вытесняющий планировщик готовы.
-7. **User space** — libc, init, shell и coreutils вне ядра.
+7. **User space** — минимальная libc и `/BIN/SH` готовы; дальше init,
+   coreutils, запись файлов и `fork`/`exec`.
 8. **Реальное железо** — ACPI, APIC, USB, сеть, SMP.
 9. **Дистрибутив** — пакетный менеджер, репозиторий, установщик, GUI.
 
