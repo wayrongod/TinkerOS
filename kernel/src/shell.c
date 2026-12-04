@@ -139,10 +139,17 @@ static void tinkfs_command(const char *args) {
         }
         for (uint64_t k = 0; k < size; k++) { kprintf("%c", ((char *)data)[k]); }
         if (size == 0 || ((char *)data)[size - 1] != '\n') { kprintf("\n"); }
+    } else if (strcmp(action, "rename") == 0 || strcmp(action, "mv") == 0) {
+        if (name[0] == '\0' || cursor[0] == '\0') { kprintf("usage: tinkfs rename OLD NEW\n"); return; }
+        size_t nl = 0; char newname[TINKFS_NAME_LEN];
+        const char *nc = cursor; while (*nc == ' ') nc++;
+        while (*nc != '\0' && *nc != ' ' && nl + 1 < sizeof(newname)) { newname[nl++] = *nc++; }
+        newname[nl] = '\0';
+        kprintf(tinkfs_rename(name, newname) ? "tinkfs: renamed\n" : "tinkfs: rename failed\n");
     } else if (strcmp(action, "rm") == 0) {
         kprintf(tinkfs_remove(name) ? "tinkfs: removed\n" : "tinkfs: rm failed\n");
     } else {
-        kprintf("usage: tinkfs format|mount|sync|list|write NAME TEXT|cat NAME|rm NAME\n");
+        kprintf("usage: tinkfs format|mount|sync|list|write NAME TEXT|cat NAME|rename OLD NEW|rm NAME\n");
     }
 }
 

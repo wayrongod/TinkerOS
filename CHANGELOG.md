@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.22.0] - 2026-12-05
+
+### Added
+
+- `tinkfs_rename`. `tinkfs rename OLD NEW` / `tinkfs mv`. 
+
 ## [0.21.0] - 2026-12-05
 
 ### Added
@@ -441,7 +447,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/wayrongod/TinkerOS/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/wayrongod/TinkerOS/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/wayrongod/TinkerOS/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/wayrongod/TinkerOS/compare/v0.18.0...v0.19.0

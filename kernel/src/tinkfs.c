@@ -299,6 +299,17 @@ bool tinkfs_append(const char *name, const void *data, uint64_t size) {
     return ok;
 }
 
+bool tinkfs_rename(const char *old_name, const char *new_name) {
+    if (!mounted || new_name == NULL || new_name[0] == '\0' || strlen(new_name) >= TINKFS_NAME_LEN) { return false; }
+    int slot = find_file(old_name);
+    if (slot < 0) { return false; }
+    int other = find_file(new_name);
+    if (other >= 0 && other != slot) { return false; }
+    memset(table[slot].name, 0, TINKFS_NAME_LEN);
+    memcpy(table[slot].name, new_name, strlen(new_name) + 1);
+    return true;
+}
+
 bool tinkfs_remove(const char *name) {
     if (!mounted) {
         return false;
