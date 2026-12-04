@@ -13,6 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.17.0] - 2026-12-05
+
+### Added
+
+- `SYS_POLL 26`, `SYS_SELECT 27`. `struct pollfd`, `POLLIN`, `POLLOUT`,
+  `POLLERR`, `POLLHUP`, `POLLNVAL`, `struct tinker_timeval`,
+  `struct tinker_fd_set`, `FD_SETSIZE`.
+- `poll(fds, nfds, timeout_ms)` and `select(nfds, readfds, writefds,
+  exceptfds, timeout)`: readiness on regular files, console, pipe-read
+  (`POLLIN`, `POLLHUP` on closed write end) and pipe-write (`POLLOUT`,
+  `POLLERR` no readers); `POLLNVAL`; nonblocking (`timeout 0`), infinite
+  (`-1`/`NULL`), millisecond timeout via `timer_ticks`; ready processes
+  `scheduler_yield` and rescan. `select` maps to `poll_fd`.
+- `keyboard_pending()`, `serial_pending()`.
+- libc `sys_poll`, `sys_select`.
+- `/BIN/POLLTEST`: empty-pipe nonblocking, `POLLIN`, read after poll,
+  `POLLHUP`, `select`.
+
 ## [0.16.0] - 2026-12-05
 
 ### Added
@@ -372,7 +390,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/wayrongod/TinkerOS/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...v0.14.0

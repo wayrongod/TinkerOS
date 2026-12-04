@@ -38,6 +38,10 @@ void serial_write(const char *string) {
     }
 }
 
+int serial_pending(void) {
+    return (inb(COM1 + 5) & 0x01) != 0;
+}
+
 int serial_trygetc(void) {
     if ((inb(COM1 + 5) & 0x01) == 0) {
         return -1;

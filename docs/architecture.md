@@ -204,7 +204,7 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
 `SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR`, `SYS_FORK`,
 `SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID`, `SYS_PIPE`, `SYS_DUP2`, `SYS_KILL`, `SYS_SIGNAL`, `SYS_SIGRETURN`,
-`SYS_PAUSE` и `SYS_EXIT`.
+`SYS_PAUSE`, `SYS_POLL`, `SYS_SELECT` и `SYS_EXIT`.
 `SYS_READ` с консольным fd 0 читает клавиатуру или serial, `SYS_OPEN`
 загружает файл через VFS и кладёт его в per-process таблицу открытых
 файлов. Единый диспетчер `read_descriptor`/`write_descriptor` работает
@@ -359,6 +359,9 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
   конкурентного доступа нескольких процессов к одному файлу пока нет.
 - COW-fork: `fork` шарит read-only `PTE_COW`-страницы с per-page refcount,
   копия по первой записи; нет write-sharing; `exec` пересобирает образ.
+- `poll`/`select` не используют `scheduler_wake_pipe` для парковки;
+  блокирующий poll делает `scheduler_yield` + пересканирование (busy),
+  console-POLLIN не паркует на IRQ.
 - Нет `sigprocmask`/`sigsuspend`, `sigaction`-структур, `SIGALRM`, `SIGSTOP`
   stopping, `SIGPIPE`, проверок прав в `kill`. Pipes анонимные и без `O_NONBLOCK`; нет именованных
   pipes (FIFO) и `poll`/`select`.
@@ -369,6 +372,6 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: `poll`/`select`, `poll`/`select`, отдельные
+Следующий шаг: отдельные coreutils-бинарники, `poll`/`select`, отдельные
 coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.

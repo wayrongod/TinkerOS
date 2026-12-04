@@ -28,6 +28,8 @@
 #define SYS_SIGNAL 23
 #define SYS_SIGRETURN 24
 #define SYS_PAUSE 25
+#define SYS_POLL 26
+#define SYS_SELECT 27
 
 #define SIGHUP 1
 #define SIGINT 2
@@ -37,6 +39,12 @@
 #define SIGCHLD 17
 #define SIGCONT 18
 #define SIGSTOP 19
+
+#define POLLIN 1
+#define POLLOUT 4
+#define POLLERR 8
+#define POLLHUP 16
+#define POLLNVAL 32
 
 #define NSIG 32
 #define SIG_DFL 0
@@ -61,6 +69,23 @@
 #define TINKER_PROCESS_EXITED 4
 
 #define TINKER_ATTR_DIRECTORY 0x10
+
+struct pollfd {
+    int fd;
+    short events;
+    short revents;
+};
+
+struct tinker_timeval {
+    long tv_sec;
+    long tv_usec;
+};
+
+#define FD_SETSIZE 64
+
+struct tinker_fd_set {
+    uint64_t bits[FD_SETSIZE / 64];
+};
 
 struct tinker_dirent {
     char name[64];

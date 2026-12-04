@@ -6,5 +6,6 @@ void keyboard_on_irq(void);
 
 
 int keyboard_getchar(void);
+int keyboard_pending(void);
 
 #endif

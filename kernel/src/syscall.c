@@ -12,6 +12,7 @@
 #include "process.h"
 #include "scheduler.h"
 #include "serial.h"
+#include "timer.h"
 #include "signal.h"
 #include "syscall.h"
 #include "vfs.h"
@@ -365,6 +366,203 @@ static int write_descriptor(struct process *process, struct process_file *file,
         case PROCESS_FILE_FREE:
         default:
             return -1;
+    }
+}
+
+#define POLL_MAX_FDS 32
+
+static int poll_fd(struct process *process, int fd, int events) {
+    struct process_file *file = fd_entry(process, (uint64_t)fd);
+    if (file == NULL) {
+        return POLLNVAL;
+    }
+
+    int revents = 0;
+    switch (file->kind) {
+        case PROCESS_FILE_CONSOLE:
+            if ((events & POLLIN) != 0 && fd == 0
+             && (keyboard_pending() || serial_pending())) {
+                revents |= POLLIN;
+            }
+            if ((events & POLLOUT) != 0) {
+                revents |= POLLOUT;
+            }
+            break;
+        case PROCESS_FILE_REGULAR:
+            if ((events & POLLIN) != 0 && file->offset < file->size) {
+                revents |= POLLIN;
+            }
+            if ((events & POLLOUT) != 0 && file->writable) {
+                revents |= POLLOUT;
+            }
+            break;
+        case PROCESS_FILE_PIPE_READ:
+            if ((events & POLLIN) != 0 && pipe_available(file->pipe_id) > 0) {
+                revents |= POLLIN;
+            }
+            if (pipe_write_refs(file->pipe_id) == 0) {
+                revents |= POLLHUP;
+            }
+            break;
+        case PROCESS_FILE_PIPE_WRITE:
+            if ((events & POLLOUT) != 0 && pipe_space(file->pipe_id) > 0) {
+                revents |= POLLOUT;
+            }
+            if (pipe_read_refs(file->pipe_id) == 0) {
+                revents |= POLLERR;
+            }
+            break;
+        case PROCESS_FILE_FREE:
+        default:
+            revents |= POLLNVAL;
+            break;
+    }
+    return revents;
+}
+
+static int poll_revents_mask = POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL;
+
+static int do_poll(struct process *process, struct pollfd *fds, size_t nfds,
+                   long timeout_ms) {
+    uint64_t start = timer_ticks();
+    uint64_t timeout_ticks = UINT64_MAX;
+    if (timeout_ms >= 0) {
+        timeout_ticks = ((uint64_t)timeout_ms * TIMER_HZ) / 1000ULL;
+    }
+
+    for (;;) {
+        int ready = 0;
+        for (size_t i = 0; i < nfds; i++) {
+            int revents = poll_fd(process, fds[i].fd, fds[i].events);
+            fds[i].revents = (short)revents;
+            if ((revents & poll_revents_mask) != 0) {
+                ready++;
+            }
+        }
+
+        if (ready > 0 || timeout_ms == 0) {
+            return ready;
+        }
+        if (timeout_ms >= 0
+         && timer_ticks() - start >= timeout_ticks) {
+            return 0;
+        }
+
+        scheduler_yield();
+    }
+}
+
+static int do_poll_syscall(struct process *process, uint64_t fds_addr,
+                           uint64_t nfds, int64_t timeout_ms,
+                           struct pollfd *user_fds) {
+    if (process == NULL || user_fds == NULL) {
+        return -1;
+    }
+    if (nfds > POLL_MAX_FDS) {
+        return -1;
+    }
+
+    struct pollfd fds[POLL_MAX_FDS];
+    if (nfds > 0) {
+        memcpy(fds, user_fds, nfds * sizeof(struct pollfd));
+    }
+
+    int result = do_poll(process, fds, nfds, (long)timeout_ms);
+
+    if (nfds > 0) {
+        memcpy(user_fds, fds, nfds * sizeof(struct pollfd));
+    }
+    (void)fds_addr;
+    return result;
+}
+
+static void fdset_set(struct tinker_fd_set *set, int fd) {
+    if (set != NULL && fd >= 0 && fd < FD_SETSIZE) {
+        set->bits[fd / 64] |= (1ULL << (fd % 64));
+    }
+}
+
+static void fdset_clear(struct tinker_fd_set *set, int fd) {
+    if (set != NULL && fd >= 0 && fd < FD_SETSIZE) {
+        set->bits[fd / 64] &= ~(1ULL << (fd % 64));
+    }
+}
+
+static int fdset_isset(const struct tinker_fd_set *set, int fd) {
+    if (set == NULL || fd < 0 || fd >= FD_SETSIZE) {
+        return 0;
+    }
+    return (set->bits[fd / 64] & (1ULL << (fd % 64))) != 0;
+}
+
+static int do_select(struct process *process, int nfds,
+                     struct tinker_fd_set *readfds,
+                     struct tinker_fd_set *writefds,
+                     struct tinker_fd_set *exceptfds,
+                     long timeout_ms) {
+    uint64_t start = timer_ticks();
+    uint64_t timeout_ticks = UINT64_MAX;
+    if (timeout_ms >= 0) {
+        timeout_ticks = ((uint64_t)timeout_ms * TIMER_HZ) / 1000ULL;
+    }
+
+    struct tinker_fd_set in_read = readfds != NULL ? *readfds : (struct tinker_fd_set){0};
+    struct tinker_fd_set in_write = writefds != NULL ? *writefds : (struct tinker_fd_set){0};
+    struct tinker_fd_set in_except = exceptfds != NULL ? *exceptfds : (struct tinker_fd_set){0};
+
+    if (nfds < 0) {
+        nfds = 0;
+    }
+    if (nfds > FD_SETSIZE) {
+        nfds = FD_SETSIZE;
+    }
+
+    for (;;) {
+        struct tinker_fd_set out_read = {0};
+        struct tinker_fd_set out_write = {0};
+        struct tinker_fd_set out_except = {0};
+        int ready = 0;
+
+        for (int fd = 0; fd < nfds; fd++) {
+            int events = 0;
+            if (fdset_isset(&in_read, fd)) {
+                events |= POLLIN;
+            }
+            if (fdset_isset(&in_write, fd)) {
+                events |= POLLOUT;
+            }
+            int revents = poll_fd(process, fd, events | POLLERR | POLLHUP);
+            if (fdset_isset(&in_read, fd)
+             && (revents & (POLLIN | POLLHUP)) != 0) {
+                fdset_set(&out_read, fd);
+                ready++;
+            }
+            if (fdset_isset(&in_write, fd) && (revents & POLLOUT) != 0) {
+                fdset_set(&out_write, fd);
+                ready++;
+            }
+            if (fdset_isset(&in_except, fd) && (revents & POLLERR) != 0) {
+                fdset_set(&out_except, fd);
+                ready++;
+            }
+            (void)fdset_clear;
+        }
+
+        if (ready > 0 || timeout_ms == 0
+         || (timeout_ms >= 0 && timer_ticks() - start >= timeout_ticks)) {
+            if (readfds != NULL) {
+                *readfds = out_read;
+            }
+            if (writefds != NULL) {
+                *writefds = out_write;
+            }
+            if (exceptfds != NULL) {
+                *exceptfds = out_except;
+            }
+            return ready;
+        }
+
+        scheduler_yield();
     }
 }
 
@@ -736,6 +934,24 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
             }
             syscall_switch_frame = (uint64_t)(uintptr_t)&process->saved_signal_frame;
             return 0;
+        }
+        case SYS_POLL: {
+            return (uint64_t)do_poll_syscall(process, arg1, arg2,
+                                             (int64_t)arg3,
+                                             (struct pollfd *)(uintptr_t)arg1);
+        }
+        case SYS_SELECT: {
+            int nfds = (int)arg1;
+            struct tinker_fd_set *readfds = (struct tinker_fd_set *)(uintptr_t)arg2;
+            struct tinker_fd_set *writefds = (struct tinker_fd_set *)(uintptr_t)arg3;
+            struct tinker_fd_set *exceptfds = (struct tinker_fd_set *)(uintptr_t)arg4;
+            long timeout_ms = -1;
+            if (arg5 != 0) {
+                struct tinker_timeval *tv = (struct tinker_timeval *)(uintptr_t)arg5;
+                timeout_ms = tv->tv_sec * 1000L + tv->tv_usec / 1000L;
+            }
+            return (uint64_t)do_select(process, nfds, readfds, writefds,
+                                       exceptfds, timeout_ms);
         }
         case SYS_PAUSE: {
             if (process == NULL) {

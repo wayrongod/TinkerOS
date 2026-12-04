@@ -14,7 +14,7 @@ process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.16.0
+TinkerOS 0.17.0
   ==================================================
   a small x86_64 operating system
   GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.16.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.17.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.16.0)
+## Что уже работает (0.17.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -146,10 +146,10 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
       `PROCESS_READY/RUNNING/WAITING/EXITED`, свой kernel stack и CR3 на процесс
 - [x] `runbg PATH`, `wait PID` и `ps` для фоновых ELF-процессов
 - [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `/BIN/FORKTEST`,
-      `/BIN/PIPETEST`, `/BIN/SIGTEST`, `/BIN/COWTEST`, `open/read/write/close`,
+      `/BIN/PIPETEST`, `/BIN/SIGTEST`, `/BIN/COWTEST`, `/BIN/POLLTEST`, `open/read/write/close`,
       `readdir`, `spawn`, `fork`,
       `exec`, `waitpid`, `pipe`, `dup2`, `getpid`, `getppid`, `yield`,
-      `mkdir`, `create`, `remove`, `kill`, `signal`, `pause`
+      `mkdir`, `create`, `remove`, `kill`, `signal`, `pause`, `poll`, `select`
 - [x] Запись файлов из ring 3: `O_WRONLY`, `O_CREAT`, `O_TRUNC`, `O_APPEND`;
       данные сбрасываются на FAT32 при `close` и выходе процесса
 - [x] `/BIN/CORE`: отдельный multi-call coreutils (`ls`, `cat`, `cp`, `mv`,
@@ -187,7 +187,7 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 стандартной библиотеки и без внешних runtime-зависимостей.
 
 Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.16.0`, ядро получает карту памяти и
+загрузчик — `TinkerOS UEFI 0.17.0`, ядро получает карту памяти и
 framebuffer, поднимает прерывания, входит в kernel shell и запускает
 user-space shell `/BIN/SH`.
 
@@ -202,8 +202,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.16.0-x86_64.img.xz
-sudo dd if=tinkeros-0.16.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.17.0-x86_64.img.xz
+sudo dd if=tinkeros-0.17.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней

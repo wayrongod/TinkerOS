@@ -187,6 +187,10 @@ void keyboard_on_irq(void) {
     }
 }
 
+int keyboard_pending(void) {
+    return head != tail;
+}
+
 int keyboard_getchar(void) {
     if (head == tail) {
         return -1;

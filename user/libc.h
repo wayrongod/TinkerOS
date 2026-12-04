@@ -25,6 +25,11 @@ typedef void (*sig_handler_t)(int);
 long sys_kill(int pid, int sig);
 long sys_signal(int sig, sig_handler_t handler);
 long sys_pause(void);
+long sys_poll(struct pollfd *fds, unsigned long nfds, long timeout_ms);
+long sys_select(int nfds, struct tinker_fd_set *readfds,
+                struct tinker_fd_set *writefds,
+                struct tinker_fd_set *exceptfds,
+                struct tinker_timeval *timeout);
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out);
 long sys_getproc(size_t index, struct tinker_procinfo *out);
 long sys_mkdir(const char *path);

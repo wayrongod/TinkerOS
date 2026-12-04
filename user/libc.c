@@ -83,6 +83,18 @@ long sys_pause(void) {
     return syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
 }
 
+long sys_poll(struct pollfd *fds, unsigned long nfds, long timeout_ms) {
+    return syscall6(SYS_POLL, (long)fds, (long)nfds, timeout_ms, 0, 0, 0);
+}
+
+long sys_select(int nfds, struct tinker_fd_set *readfds,
+                struct tinker_fd_set *writefds,
+                struct tinker_fd_set *exceptfds,
+                struct tinker_timeval *timeout) {
+    return syscall6(SYS_SELECT, nfds, (long)readfds, (long)writefds,
+                    (long)exceptfds, (long)timeout, 0);
+}
+
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out) {
     return syscall6(SYS_READDIR, (long)path, (long)index, (long)out, 0, 0, 0);
 }
