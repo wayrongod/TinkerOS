@@ -11,11 +11,19 @@ struct interrupt_frame;
 #define PROCESS_NAME_LEN 32
 #define PROCESS_KERNEL_STACK_SIZE 16384ULL
 #define PROCESS_MAX_PAGES 128
-#define PROCESS_MAX_FILES 8
+#define PROCESS_MAX_FILES 16
 #define PROCESS_FILE_PATH_LEN 128
 
+enum process_file_kind {
+    PROCESS_FILE_FREE = 0,
+    PROCESS_FILE_CONSOLE,
+    PROCESS_FILE_REGULAR,
+    PROCESS_FILE_PIPE_READ,
+    PROCESS_FILE_PIPE_WRITE
+};
+
 struct process_file {
-    bool used;
+    enum process_file_kind kind;
     char path[PROCESS_FILE_PATH_LEN];
     uint8_t *data;
     uint64_t size;
@@ -23,6 +31,7 @@ struct process_file {
     bool writable;
     bool append;
     bool dirty;
+    int pipe_id;
 };
 
 enum process_state {
@@ -43,6 +52,7 @@ struct process {
     struct interrupt_frame *frame;
     int parent_pid;
     int wait_pid;
+    int wait_pipe;
     uint64_t exit_code;
     uint64_t pages[PROCESS_MAX_PAGES];
     size_t page_count;
@@ -56,6 +66,7 @@ struct process *process_by_pid(int pid);
 struct process *process_at(size_t index);
 size_t process_index(const struct process *process);
 void process_set_name(struct process *process, const char *name);
+void process_init_fds(struct process *process);
 bool process_add_page(struct process *process, uint64_t physical);
 void process_close_files(struct process *process);
 bool process_copy_files(const struct process *source,

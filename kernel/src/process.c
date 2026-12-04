@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "heap.h"
+#include "pipe.h"
 #include "pmm.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -12,11 +13,24 @@
 static struct process processes[PROCESS_MAX];
 static int next_pid = 1;
 
+void process_init_fds(struct process *process) {
+    if (process == NULL) {
+        return;
+    }
+
+    memset(process->files, 0, sizeof(process->files));
+    process->wait_pipe = -1;
+    for (size_t i = 0; i < 3; i++) {
+        process->files[i].kind = PROCESS_FILE_CONSOLE;
+    }
+}
+
 void process_table_init(void) {
     memset(processes, 0, sizeof(processes));
     next_pid = 1;
     processes[0].pid = 0;
     process_set_name(&processes[0], "shell");
+    process_init_fds(&processes[0]);
 }
 
 struct process *process_alloc(void) {
@@ -31,6 +45,7 @@ struct process *process_alloc(void) {
             process->pid = next_pid++;
             process->state = PROCESS_WAITING;
             process_set_name(process, "process");
+            process_init_fds(process);
             return process;
         }
 
@@ -132,16 +147,6 @@ void process_reap(struct process *process) {
     process->state = PROCESS_FREE;
 }
 
-static void free_file_copies(struct process *process) {
-    for (size_t i = 0; i < PROCESS_MAX_FILES; i++) {
-        struct process_file *file = &process->files[i];
-        if (file->data != NULL) {
-            kfree(file->data);
-        }
-        memset(file, 0, sizeof(*file));
-    }
-}
-
 bool process_copy_files(const struct process *source,
                         struct process *destination) {
     if (source == NULL || destination == NULL) {
@@ -151,20 +156,26 @@ bool process_copy_files(const struct process *source,
     for (size_t i = 0; i < PROCESS_MAX_FILES; i++) {
         const struct process_file *src = &source->files[i];
         struct process_file *dst = &destination->files[i];
-        if (!src->used) {
+        if (src->kind == PROCESS_FILE_FREE) {
             continue;
         }
 
         *dst = *src;
         dst->data = NULL;
         dst->dirty = false;
-        if (src->data != NULL && src->size > 0) {
+
+        if (src->kind == PROCESS_FILE_REGULAR && src->data != NULL
+         && src->size > 0) {
             dst->data = kmalloc((size_t)src->size);
             if (dst->data == NULL) {
-                free_file_copies(destination);
+                process_close_files(destination);
                 return false;
             }
             memcpy(dst->data, src->data, (size_t)src->size);
+        } else if (src->kind == PROCESS_FILE_PIPE_READ) {
+            pipe_add_ref(src->pipe_id, 0);
+        } else if (src->kind == PROCESS_FILE_PIPE_WRITE) {
+            pipe_add_ref(src->pipe_id, 1);
         }
     }
     return true;
@@ -177,11 +188,25 @@ void process_close_files(struct process *process) {
 
     for (size_t i = 0; i < PROCESS_MAX_FILES; i++) {
         struct process_file *file = &process->files[i];
-        if (file->used && file->writable && file->dirty) {
-            vfs_write(file->path, file->data, file->size);
-        }
-        if (file->data != NULL) {
-            kfree(file->data);
+        switch (file->kind) {
+            case PROCESS_FILE_REGULAR:
+                if (file->writable && file->dirty) {
+                    vfs_write(file->path, file->data, file->size);
+                }
+                if (file->data != NULL) {
+                    kfree(file->data);
+                }
+                break;
+            case PROCESS_FILE_PIPE_READ:
+                pipe_drop_ref(file->pipe_id, 0);
+                break;
+            case PROCESS_FILE_PIPE_WRITE:
+                pipe_drop_ref(file->pipe_id, 1);
+                break;
+            case PROCESS_FILE_FREE:
+            case PROCESS_FILE_CONSOLE:
+            default:
+                break;
         }
         memset(file, 0, sizeof(*file));
     }

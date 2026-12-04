@@ -8,6 +8,7 @@
 #include "gdt.h"
 #include "heap.h"
 #include "keyboard.h"
+#include "pipe.h"
 #include "process.h"
 #include "scheduler.h"
 #include "serial.h"
@@ -59,13 +60,22 @@ static int console_getchar(void) {
     }
 }
 
-static struct process_file *file_by_fd(struct process *process, uint64_t fd) {
-    if (process == NULL || fd < 3 || fd >= 3 + PROCESS_MAX_FILES) {
+static struct process_file *fd_entry(struct process *process, uint64_t fd) {
+    if (process == NULL || fd >= PROCESS_MAX_FILES) {
         return NULL;
     }
 
-    struct process_file *file = &process->files[fd - 3];
-    return file->used ? file : NULL;
+    struct process_file *file = &process->files[fd];
+    return file->kind != PROCESS_FILE_FREE ? file : NULL;
+}
+
+static int fd_alloc(struct process *process, uint64_t start) {
+    for (uint64_t i = start; i < PROCESS_MAX_FILES; i++) {
+        if (process->files[i].kind == PROCESS_FILE_FREE) {
+            return (int)i;
+        }
+    }
+    return -1;
 }
 
 static int open_file(struct process *process, const char *path, uint64_t flags) {
@@ -100,50 +110,63 @@ static int open_file(struct process *process, const char *path, uint64_t flags) 
         size = 0;
     }
 
-    for (uint64_t i = 0; i < PROCESS_MAX_FILES; i++) {
-        struct process_file *file = &process->files[i];
-        if (file->used) {
-            continue;
-        }
-
-        memset(file, 0, sizeof(*file));
-        file->used = true;
-        file->data = data;
-        file->size = size;
-        file->offset = append ? size : 0;
-        file->writable = writable;
-        file->append = append;
-        file->dirty = (flags & TINKER_OPEN_TRUNC) != 0;
-        size_t path_length = 0;
-        while (path[path_length] != '\0'
-            && path_length + 1 < PROCESS_FILE_PATH_LEN) {
-            file->path[path_length] = path[path_length];
-            path_length++;
-        }
-        file->path[path_length] = '\0';
-        return (int)(i + 3);
+    int fd = fd_alloc(process, 3);
+    if (fd < 0) {
+        kfree(data);
+        return -1;
     }
 
-    kfree(data);
-    return -1;
+    struct process_file *file = &process->files[fd];
+    memset(file, 0, sizeof(*file));
+    file->kind = PROCESS_FILE_REGULAR;
+    file->data = data;
+    file->size = size;
+    file->offset = append ? size : 0;
+    file->writable = writable;
+    file->append = append;
+    file->dirty = (flags & TINKER_OPEN_TRUNC) != 0;
+    size_t path_length = 0;
+    while (path[path_length] != '\0'
+        && path_length + 1 < PROCESS_FILE_PATH_LEN) {
+        file->path[path_length] = path[path_length];
+        path_length++;
+    }
+    file->path[path_length] = '\0';
+    return fd;
 }
 
-static int close_file(struct process *process, uint64_t fd) {
-    struct process_file *file = file_by_fd(process, fd);
+static int fd_release(struct process_file *file) {
     if (file == NULL) {
         return -1;
     }
 
     int result = 0;
-    if (file->writable && file->dirty) {
-        if (!vfs_write(file->path, file->data, file->size)) {
-            result = -1;
-        }
+    switch (file->kind) {
+        case PROCESS_FILE_REGULAR:
+            if (file->writable && file->dirty
+             && !vfs_write(file->path, file->data, file->size)) {
+                result = -1;
+            }
+            kfree(file->data);
+            break;
+        case PROCESS_FILE_PIPE_READ:
+            pipe_drop_ref(file->pipe_id, 0);
+            break;
+        case PROCESS_FILE_PIPE_WRITE:
+            pipe_drop_ref(file->pipe_id, 1);
+            break;
+        case PROCESS_FILE_FREE:
+        case PROCESS_FILE_CONSOLE:
+        default:
+            break;
     }
 
-    kfree(file->data);
     memset(file, 0, sizeof(*file));
     return result;
+}
+
+static int close_file(struct process *process, uint64_t fd) {
+    return fd_release(fd_entry(process, fd));
 }
 
 static int read_file(struct process *process, struct process_file *file,
@@ -209,8 +232,8 @@ static int write_file(struct process *process, struct process_file *file,
 
 static int seek_file(struct process *process, uint64_t fd, int64_t offset,
                      uint64_t whence) {
-    struct process_file *file = file_by_fd(process, fd);
-    if (file == NULL) {
+    struct process_file *file = fd_entry(process, fd);
+    if (file == NULL || file->kind != PROCESS_FILE_REGULAR) {
         return -1;
     }
 
@@ -232,6 +255,116 @@ static int seek_file(struct process *process, uint64_t fd, int64_t offset,
     }
     file->offset = (uint64_t)result;
     return (int)file->offset;
+}
+
+static int pipe_read_blocking(struct process *process, int pipe_id,
+                              void *buffer, uint64_t count) {
+    if (count == 0) {
+        return 0;
+    }
+
+    for (;;) {
+        size_t available = pipe_available(pipe_id);
+        if (available > 0) {
+            if (count > available) {
+                count = available;
+            }
+            int read = pipe_read_data(pipe_id, buffer, (size_t)count);
+            if (process != NULL) {
+                process->wait_pipe = -1;
+            }
+            return read;
+        }
+        if (pipe_write_refs(pipe_id) == 0) {
+            return 0;
+        }
+        if (process == NULL) {
+            return -1;
+        }
+        process->wait_pipe = pipe_id;
+        process->state = PROCESS_WAITING;
+        scheduler_yield();
+    }
+}
+
+static int pipe_write_blocking(struct process *process, int pipe_id,
+                               const void *buffer, uint64_t count) {
+    if (count == 0) {
+        return 0;
+    }
+
+    for (;;) {
+        if (pipe_read_refs(pipe_id) == 0) {
+            return -1;
+        }
+        size_t space = pipe_space(pipe_id);
+        if (space > 0) {
+            if (count > space) {
+                count = space;
+            }
+            int written = pipe_write_data(pipe_id, buffer, (size_t)count);
+            if (process != NULL) {
+                process->wait_pipe = -1;
+            }
+            return written;
+        }
+        if (process == NULL) {
+            return -1;
+        }
+        process->wait_pipe = pipe_id;
+        process->state = PROCESS_WAITING;
+        scheduler_yield();
+    }
+}
+
+static int read_descriptor(struct process *process, struct process_file *file,
+                           void *buffer, uint64_t count) {
+    if (file == NULL || buffer == NULL) {
+        return -1;
+    }
+
+    switch (file->kind) {
+        case PROCESS_FILE_CONSOLE:
+            if (count == 0) {
+                return 0;
+            }
+            ((char *)buffer)[0] = (char)console_getchar();
+            return 1;
+        case PROCESS_FILE_REGULAR:
+            return read_file(process, file, buffer, count);
+        case PROCESS_FILE_PIPE_READ:
+            return pipe_read_blocking(process, file->pipe_id, buffer, count);
+        case PROCESS_FILE_PIPE_WRITE:
+        case PROCESS_FILE_FREE:
+        default:
+            return -1;
+    }
+}
+
+static int write_descriptor(struct process *process, struct process_file *file,
+                            const void *buffer, uint64_t count) {
+    if (file == NULL || buffer == NULL) {
+        return -1;
+    }
+
+    switch (file->kind) {
+        case PROCESS_FILE_CONSOLE:
+            if (count == 0) {
+                return 0;
+            }
+            for (uint64_t i = 0; i < count; i++) {
+                console_putc(((const char *)buffer)[i]);
+            }
+            return (int)count;
+        case PROCESS_FILE_REGULAR:
+            return write_file(process, file, buffer, count);
+        case PROCESS_FILE_PIPE_WRITE:
+            return pipe_write_blocking(process, file->pipe_id, buffer, count);
+        case PROCESS_FILE_PIPE_READ:
+        case PROCESS_FILE_FREE:
+        default:
+            return -1;
+    }
 }
 
 static int read_directory(const char *path, uint64_t index,
@@ -434,36 +567,89 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
     struct process *process = scheduler_current();
 
     switch (number) {
-        case SYS_WRITE: {
-            if (arg1 == 1 || arg1 == 2) {
-                const char *buffer = (const char *)arg2;
-                if (buffer == NULL) {
-                    return (uint64_t)-1;
-                }
-                for (uint64_t i = 0; i < arg3; i++) {
-                    console_putc(buffer[i]);
-                }
-                return arg3;
-            }
-            return (uint64_t)write_file(process, file_by_fd(process, arg1),
-                                        (const void *)arg2, arg3);
-        }
-        case SYS_READ: {
-            if (arg1 == 0) {
-                char *buffer = (char *)arg2;
-                if (buffer == NULL || arg3 == 0) {
-                    return 0;
-                }
-                buffer[0] = (char)console_getchar();
-                return 1;
-            }
-            return (uint64_t)read_file(process, file_by_fd(process, arg1),
-                                       (void *)arg2, arg3);
-        }
+        case SYS_WRITE:
+            return (uint64_t)write_descriptor(process, fd_entry(process, arg1),
+                                              (const void *)arg2, arg3);
+        case SYS_READ:
+            return (uint64_t)read_descriptor(process, fd_entry(process, arg1),
+                                             (void *)arg2, arg3);
         case SYS_OPEN:
             return (uint64_t)open_file(process, (const char *)arg1, arg2);
         case SYS_CLOSE:
             return (uint64_t)close_file(process, arg1);
+        case SYS_PIPE: {
+            if (process == NULL || arg1 == 0) {
+                return (uint64_t)-1;
+            }
+            int pipe_id = pipe_alloc();
+            if (pipe_id < 0) {
+                return (uint64_t)-1;
+            }
+            int read_fd = fd_alloc(process, 3);
+            if (read_fd < 0) {
+                pipe_drop_ref(pipe_id, 0);
+                pipe_drop_ref(pipe_id, 1);
+                return (uint64_t)-1;
+            }
+            struct process_file *read_file_desc = &process->files[read_fd];
+            memset(read_file_desc, 0, sizeof(*read_file_desc));
+            read_file_desc->kind = PROCESS_FILE_PIPE_READ;
+            read_file_desc->pipe_id = pipe_id;
+            pipe_add_ref(pipe_id, 0);
+
+            int write_fd = fd_alloc(process, 3);
+            if (write_fd < 0) {
+                memset(read_file_desc, 0, sizeof(*read_file_desc));
+                pipe_drop_ref(pipe_id, 0);
+                pipe_drop_ref(pipe_id, 1);
+                return (uint64_t)-1;
+            }
+            struct process_file *write_file_desc = &process->files[write_fd];
+            memset(write_file_desc, 0, sizeof(*write_file_desc));
+            write_file_desc->kind = PROCESS_FILE_PIPE_WRITE;
+            write_file_desc->pipe_id = pipe_id;
+            pipe_add_ref(pipe_id, 1);
+
+            int *user_fds = (int *)(uintptr_t)arg1;
+            user_fds[0] = read_fd;
+            user_fds[1] = write_fd;
+            return 0;
+        }
+        case SYS_DUP2: {
+            if (process == NULL || arg2 >= PROCESS_MAX_FILES) {
+                return (uint64_t)-1;
+            }
+            uint64_t oldfd = arg1;
+            uint64_t newfd = arg2;
+            struct process_file *src = fd_entry(process, oldfd);
+            if (src == NULL) {
+                return (uint64_t)-1;
+            }
+            if (oldfd == newfd) {
+                return newfd;
+            }
+            struct process_file *dst = &process->files[newfd];
+            if (dst->kind != PROCESS_FILE_FREE && fd_release(dst) < 0) {
+                return (uint64_t)-1;
+            }
+            *dst = *src;
+            dst->data = NULL;
+            dst->dirty = false;
+            if (src->kind == PROCESS_FILE_REGULAR && src->data != NULL
+             && src->size > 0) {
+                dst->data = kmalloc((size_t)src->size);
+                if (dst->data == NULL) {
+                    memset(dst, 0, sizeof(*dst));
+                    return (uint64_t)-1;
+                }
+                memcpy(dst->data, src->data, (size_t)src->size);
+            } else if (src->kind == PROCESS_FILE_PIPE_READ) {
+                pipe_add_ref(src->pipe_id, 0);
+            } else if (src->kind == PROCESS_FILE_PIPE_WRITE) {
+                pipe_add_ref(src->pipe_id, 1);
+            }
+            return newfd;
+        }
         case SYS_LSEEK:
             return (uint64_t)seek_file(process, arg1, (int64_t)arg2, arg3);
         case SYS_GETPID:

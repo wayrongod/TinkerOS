@@ -63,6 +63,14 @@ long sys_getppid(void) {
     return syscall6(SYS_GETPPID, 0, 0, 0, 0, 0, 0);
 }
 
+long sys_pipe(int fds[2]) {
+    return syscall6(SYS_PIPE, (long)fds, 0, 0, 0, 0, 0);
+}
+
+long sys_dup2(int oldfd, int newfd) {
+    return syscall6(SYS_DUP2, oldfd, newfd, 0, 0, 0, 0);
+}
+
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out) {
     return syscall6(SYS_READDIR, (long)path, (long)index, (long)out, 0, 0, 0);
 }

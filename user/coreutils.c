@@ -66,14 +66,29 @@ static int command_ls(int argc, char **argv) {
     }
 }
 
+static int copy_stream(long fd) {
+    char buffer[512];
+    for (;;) {
+        long count = sys_read(fd, buffer, sizeof(buffer));
+        if (count < 0) {
+            puts("cat: read error");
+            return 1;
+        }
+        if (count == 0) {
+            return 0;
+        }
+        if (write_all(1, buffer, (size_t)count) < 0) {
+            return 1;
+        }
+    }
+}
+
 static int command_cat(int argc, char **argv) {
     if (argc < 2) {
-        puts("usage: cat PATH...");
-        return 1;
+        return copy_stream(0);
     }
 
     int status = 0;
-    char buffer[512];
     for (int i = 1; i < argc; i++) {
         long fd = sys_open(argv[i], TINKER_OPEN_READ);
         if (fd < 0) {
@@ -81,20 +96,8 @@ static int command_cat(int argc, char **argv) {
             status = 1;
             continue;
         }
-        for (;;) {
-            long count = sys_read(fd, buffer, sizeof(buffer));
-            if (count < 0) {
-                puts("cat: read error");
-                status = 1;
-                break;
-            }
-            if (count == 0) {
-                break;
-            }
-            if (write_all(1, buffer, (size_t)count) < 0) {
-                status = 1;
-                break;
-            }
+        if (copy_stream(fd) != 0) {
+            status = 1;
         }
         sys_close(fd);
     }

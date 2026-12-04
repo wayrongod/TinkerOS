@@ -203,14 +203,28 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `SYS_WRITE`, `SYS_READ`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_LSEEK`,
 `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
 `SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR`, `SYS_FORK`,
-`SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID` и `SYS_EXIT`.
-`SYS_READ` с fd 0 читает клавиатуру или serial, `SYS_OPEN` загружает файл
-через VFS и кладёт его в per-process таблицу открытых файлов. Для записи
+`SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID`, `SYS_PIPE`, `SYS_DUP2` и `SYS_EXIT`.
+`SYS_READ` с консольным fd 0 читает клавиатуру или serial, `SYS_OPEN`
+загружает файл через VFS и кладёт его в per-process таблицу открытых
+файлов. Единый диспетчер `read_descriptor`/`write_descriptor` работает
+с `PROCESS_FILE_CONSOLE`, `PROCESS_FILE_REGULAR`, `PROCESS_FILE_PIPE_READ`
+и `PROCESS_FILE_PIPE_WRITE`. Для записи
 `SYS_OPEN` принимает `TINKER_OPEN_WRITE`, `TINKER_OPEN_CREATE`,
 `TINKER_OPEN_TRUNC` и `TINKER_OPEN_APPEND`, а `SYS_WRITE` с fd ≥ 3 меняет
 буфер файла в памяти. `SYS_LSEEK` разрешает уходить за конец writable-файла;
 следующая запись заполняет разрыв нулями. `SYS_SPAWN` принимает путь,
 массив `argv` и флаг ожидания.
+
+`SYS_PIPE` создаёт анонимный pipe: `pipe.c` держит таблицу `struct pipe`
+с кольцевым буфером 4 КиБ, счётчиками `read_refs`/`write_refs`, и
+возвращает два fd (чтение, запись). Чтение блокируется, если буфер пуст и
+есть открытые write-концы; запись блокируется при полном буфере; когда
+write-конец закрыт — EOF (read возвращает 0); когда нет read-концов —
+ошибка записи. Процессы паркуются в `PROCESS_WAITING` с `wait_pipe`, а
+`scheduler_wake_pipe()` будит их при записи, чтении и закрытии. `SYS_DUP2`
+дублирует fd, закрывая целевой, и увеличивает счётчики pipe. При `fork`
+pipe-fd наследуется с увеличением ссылок, `exec` не трогает таблицу, при
+выходе процесса `process_close_files` снимает ссылки.
 
 `elf.c` читает ELF64 через VFS, проверяет заголовок, маппит `PT_LOAD`
 в отдельный user PML4 через `vmm_map_page_in()`, обнуляет BSS и строит
@@ -241,14 +255,18 @@ shell) освобождаются автоматически.
 
 Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
 чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH`,
-`/BIN/CORE` и `/BIN/FORKTEST`. User shell оставляет себе `help`, `run`,
-`runbg`, `wait` и `exit`, а остальные команды запускает дочерним
-процессом через `fork`, `exec` и `waitpid` с `argv[0]`, равным имени
-команды. `/BIN/CORE` — multi-call coreutils: `ls`, `cat`, `cp`, `mv`,
+`/BIN/CORE`, `/BIN/FORKTEST` и `/BIN/PIPETEST`. User shell оставляет
+себе `help`, `run`, `runbg`, `wait` и `exit`, а остальные команды
+запускает дочерним процессом через `fork`, `exec` и `waitpid` с `argv[0]`,
+равным имени команды. Конвейеры `cmd1 | cmd2 | cmd3` и перенаправление
+`>`, `>>`, `<`: каждая стадия — отдельный `fork` + `exec`, pipe/fd
+подключается к fd 0/1 через `dup2`, shell закрывает свои копии и ждёт
+всех детей `waitpid`. `cat` без аргументов читает stdin. `/BIN/CORE` — multi-call coreutils: `ls`, `cat`, `cp`, `mv`,
 `rm`, `mkdir`, `touch`, `write`, `append`, `echo`, `ps`, `pid`, `ppid`,
 `clear`; его можно вызвать и напрямую: `run /bin/core COMMAND ARGS`.
-`/BIN/FORKTEST` проверяет `fork`, `waitpid` и код возврата 42. Из kernel
-shell user space стартует командой `user` (синоним `sh`).
+`/BIN/FORKTEST` проверяет `fork`, `waitpid` и код возврата 42,
+`/BIN/PIPETEST` — блокирующий pipe на 20000 байт. Из kernel shell
+user space стартует командой `user` (синоним `sh`).
 
 ## Процессы и планировщик
 
@@ -267,7 +285,8 @@ stack и запись в таблице остаются до `waitpid` или �
 reap для `parent_pid == 0`. `ps` печатает pid, состояние и физический
 адрес CR3. Если таблица процессов заполнена, `process_alloc()` забирает
 самый старый zombie. Таблица открытых файлов живёт в `struct process`
-(до 8 fd начиная с 3), при `fork` она копируется. При `close` и при
+(16 fd: 0–2 консоль stdin/stdout/stderr, 3+ файлы и pipe-концы), при
+`fork` она копируется с учётом типа дескриптора. При `close` и при
 выходе процесса грязные буферы сбрасываются на FAT32 через
 `vfs_write()`, после чего память файла освобождается.
 
@@ -305,6 +324,7 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - `elf.c` — ELF64-загрузчик, spawn и exec со staging-образом.
 - `scheduler.c` — round-robin, переключение CR3/стека, zombie и reap.
 - `process.c` — таблица процессов, страницы, файлы и копирование при fork.
+- `pipe.c` — анонимные pipes, кольцевой буфер и счётчики ссылок.
 - `vfs.c` / `fat32.c` — VFS и FAT32 read/write.
 - `pmm.c` / `vmm.c` / `heap.c` — физическая и виртуальная память, куча.
 - `ata.c` — ATA PIO.
@@ -333,7 +353,8 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
   конкурентного доступа нескольких процессов к одному файлу пока нет.
 - `fork` копирует все user-страницы целиком, без COW; `exec` временно
   держит staging address space и новый kernel stack.
-- Нет сигналов и pipe.
+- Нет сигналов. Pipes анонимные и без `O_NONBLOCK`; нет именованных
+  pipes (FIFO) и `poll`/`select`.
 - Coreutils собраны одним multi-call бинарником, а не набором файлов.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
 - PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
@@ -341,5 +362,6 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: signals/pipes, COW-fork, отдельные coreutils-бинарники,
+Следующий шаг: signals, COW-fork, `poll`/`select`, отдельные
+coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.

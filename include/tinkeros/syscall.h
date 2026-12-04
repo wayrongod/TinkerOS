@@ -22,6 +22,8 @@
 #define SYS_EXEC 17
 #define SYS_WAITPID 18
 #define SYS_GETPPID 19
+#define SYS_PIPE 20
+#define SYS_DUP2 21
 
 #define TINKER_WAIT_NOHANG 1
 

@@ -12,6 +12,7 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame);
 void scheduler_request_exit(uint64_t code);
 void scheduler_yield(void);
 void scheduler_wait_for(int pid);
+void scheduler_wake_pipe(int pipe_id);
 void scheduler_dump(void);
 
 #endif

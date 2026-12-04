@@ -18,6 +18,8 @@ long sys_fork(void);
 long sys_exec(const char *path, char *const argv[]);
 long sys_waitpid(int pid, int *status, int options);
 long sys_getppid(void);
+long sys_pipe(int fds[2]);
+long sys_dup2(int oldfd, int newfd);
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out);
 long sys_getproc(size_t index, struct tinker_procinfo *out);
 long sys_mkdir(const char *path);

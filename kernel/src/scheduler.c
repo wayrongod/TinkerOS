@@ -208,6 +208,24 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
     return next->frame;
 }
 
+void scheduler_wake_pipe(int pipe_id) {
+    if (pipe_id < 0) {
+        return;
+    }
+
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        struct process *process = process_at(i);
+        if (process == NULL || process->state != PROCESS_WAITING) {
+            continue;
+        }
+        if (process->wait_pipe != pipe_id) {
+            continue;
+        }
+        process->wait_pipe = -1;
+        process->state = PROCESS_READY;
+    }
+}
+
 void scheduler_dump(void) {
     kprintf("PID STATE  NAME CR3\n");
     for (size_t i = 0; i < PROCESS_MAX; i++) {

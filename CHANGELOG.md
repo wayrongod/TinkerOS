@@ -11,7 +11,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - APIC/IOAPIC, SMP, AHCI, RTC and USB.
 - Own filesystem, installer and framebuffer GUI.
-- Signals, pipes, COW fork and separate coreutils binaries.
+- Signals, COW fork and separate coreutils binaries.
+
+## [0.14.0] - 2026-12-05
+
+### Added
+
+- `SYS_PIPE`: anonymous pipes with a 4 KiB ring buffer per pipe, blocking
+  read/write, EOF when the write end is closed, EPIPE when no readers,
+  reference counting, and `SYS_DUP2` for duplicating descriptors.
+- Per-process file table now covers fd 0–2 with `PROCESS_FILE_CONSOLE`
+  (stdin/stdout/stderr) and supports `PROCESS_FILE_REGULAR`,
+  `PROCESS_FILE_PIPE_READ`, `PROCESS_FILE_PIPE_WRITE`. `PROCESS_MAX_FILES`
+  is now 16. Pipes survive `fork`; `exec` keeps descriptors; process exit
+  closes descriptors and drops pipe references. Blocked pipe readers/writers
+  are woken by `scheduler_wake_pipe()`.
+- `SYS_PIPE 20`, `SYS_DUP2 21` in the shared ABI; libc `sys_pipe`,
+  `sys_dup2`. Regular-file `SYS_WRITE`/`SYS_READ` and console fds go through
+  a unified descriptor dispatch.
+- User shell `/BIN/SH`: pipelines `cmd1 ARGS | cmd2 ARGS | cmd3 ARGS` and
+  redirection `cmd > file`, `cmd >> file`, `cmd < file`. Each stage is a
+  separate `fork` + `exec`, connected with pipes and `dup2`, closed on the
+  parent side, and reaped with `waitpid`. `run PATH` works inside pipelines.
+- coreutils `cat` with no arguments reads stdin until EOF; `/BIN/PIPETEST`
+  exercises a 20000-byte blocking pipe.
+- Kernel `pipe.c` module.
+
+### Changed
+
+- `struct process_file` uses `kind` instead of `used`; `process_copy_files`
+  duplicates console/regular/pipe descriptors with pipe reference counting
+  and regular-file buffer copies.
 
 ## [0.13.0] - 2026-12-04
 
@@ -297,7 +327,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...v0.11.0

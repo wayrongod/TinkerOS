@@ -12,6 +12,7 @@
 #include "panic.h"
 #include "heap.h"
 #include "pmm.h"
+#include "pipe.h"
 #include "scheduler.h"
 #include "serial.h"
 #include "syscall.h"
@@ -139,6 +140,7 @@ void kmain(struct boot_info *info) {
     pmm_init(info);
     vmm_init(info);
     heap_init(info);
+    pipe_init();
     scheduler_init(info->boot_stack_top);
     interrupts_init();
     syscall_init();
