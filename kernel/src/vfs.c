@@ -128,6 +128,11 @@ bool vfs_append(const char *path, const void *data, uint64_t size) {
     if (!vfs_mounted || path == NULL || path[0] == '\0') {
         return false;
     }
+    const char *tfs = tinkfs_strip(path);
+    if (tfs != NULL) {
+        if (!tinkfs_ready()) { tinkfs_mount(NULL); }
+        return tfs[0] != '\0' ? tinkfs_append(tfs, data, size) : false;
+    }
     return fat32_append(path, data, size);
 }
 

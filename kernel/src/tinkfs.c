@@ -280,6 +280,25 @@ bool tinkfs_read(const char *name, void **data, uint64_t *size) {
     return true;
 }
 
+bool tinkfs_append(const char *name, const void *data, uint64_t size) {
+    if (!mounted || name == NULL || data == NULL) { return false; }
+    int slot = find_file(name);
+    if (slot < 0) { if (!tinkfs_create(name)) { return false; } slot = find_file(name); }
+    uint32_t old = table[slot].size;
+    uint32_t newsize = old + (uint32_t)size;
+    uint32_t need = newsize == 0 ? 0 : (newsize + TINKFS_BLOCK_SIZE - 1) / TINKFS_BLOCK_SIZE;
+    uint8_t *tmp = (uint8_t *)kmalloc(newsize ? newsize : 1);
+    if (tmp == NULL) { return false; }
+    if (old > 0 && table[slot].block_count > 0) {
+        memcpy(tmp, data_blocks + (size_t)table[slot].start_block * TINKFS_BLOCK_SIZE, old);
+    }
+    memcpy(tmp + old, data, (size_t)size);
+    bool ok = tinkfs_write(name, tmp, newsize);
+    kfree(tmp);
+    (void)need;
+    return ok;
+}
+
 bool tinkfs_remove(const char *name) {
     if (!mounted) {
         return false;
