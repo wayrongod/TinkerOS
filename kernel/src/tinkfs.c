@@ -1,0 +1,302 @@
+#include "tinkfs.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "heap.h"
+#include "vfs.h"
+
+#define TINKFS_SUPER_BLOCKS 1u
+#define TINKFS_TABLE_BLOCKS (TINKFS_MAX_FILES * sizeof(struct tinkfs_dirent) + TINKFS_BLOCK_SIZE - 1) / TINKFS_BLOCK_SIZE
+#define TINKFS_DATA_START (TINKFS_SUPER_BLOCKS + TINKFS_TABLE_BLOCKS)
+#define TINKFS_TOTAL_BLOCKS (TINKFS_DATA_START + TINKFS_DATA_BLOCKS)
+
+struct tinkfs_super {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t total_blocks;
+    uint32_t max_files;
+    uint32_t data_start;
+    uint32_t data_blocks;
+    uint32_t reserved[10];
+};
+
+static bool mounted;
+static char backing_path[128];
+static struct tinkfs_dirent table[TINKFS_MAX_FILES];
+static uint8_t *data_blocks;
+static size_t data_blocks_size;
+
+static int find_file(const char *name) {
+    if (name == NULL) {
+        return -1;
+    }
+    for (int i = 0; i < TINKFS_MAX_FILES; i++) {
+        if (table[i].used && strcmp(table[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int find_free_file(void) {
+    for (int i = 0; i < TINKFS_MAX_FILES; i++) {
+        if (!table[i].used) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void clear_table(void) {
+    memset(table, 0, sizeof(table));
+}
+
+static size_t allocate_blocks(uint32_t need) {
+    uint32_t count = TINKFS_DATA_BLOCKS;
+    uint8_t *used = (uint8_t *)kmalloc(count);
+    if (used == NULL) {
+        return UINT32_MAX;
+    }
+    memset(used, 0, count);
+
+    for (int i = 0; i < TINKFS_MAX_FILES; i++) {
+        if (!table[i].used) {
+            continue;
+        }
+        for (uint32_t b = 0; b < table[i].block_count; b++) {
+            uint32_t block = table[i].start_block + b;
+            if (block < count) {
+                used[block] = 1;
+            }
+        }
+    }
+
+    for (uint32_t start = 0; start + need <= count; start++) {
+        bool ok = true;
+        for (uint32_t b = 0; b < need; b++) {
+            if (used[start + b]) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            kfree(used);
+            return start;
+        }
+    }
+
+    kfree(used);
+    return UINT32_MAX;
+}
+
+bool tinkfs_format(void) {
+    clear_table();
+    memset(data_blocks, 0, data_blocks_size);
+    return true;
+}
+
+bool tinkfs_mount(const char *backing) {
+    if (data_blocks == NULL) {
+        data_blocks_size = (size_t)TINKFS_DATA_BLOCKS * TINKFS_BLOCK_SIZE;
+        data_blocks = (uint8_t *)kmalloc(data_blocks_size);
+        if (data_blocks == NULL) {
+            return false;
+        }
+        memset(data_blocks, 0, data_blocks_size);
+    }
+
+    size_t path_len = 0;
+    if (backing != NULL) {
+        path_len = strlen(backing);
+        if (path_len >= sizeof(backing_path)) {
+            return false;
+        }
+        memcpy(backing_path, backing, path_len + 1);
+    } else {
+        backing_path[0] = '\0';
+    }
+
+    clear_table();
+
+    void *image = NULL;
+    uint64_t image_size = 0;
+    if (backing_path[0] != '\0' && vfs_ready()
+     && vfs_read_file(backing_path, &image, &image_size)) {
+        const uint8_t *raw = (const uint8_t *)image;
+        size_t table_off = sizeof(struct tinkfs_super);
+        size_t table_bytes = sizeof(table);
+        size_t data_off = TINKFS_DATA_START * TINKFS_BLOCK_SIZE;
+
+        if (image_size >= table_off + table_bytes) {
+            const struct tinkfs_super *super = (const struct tinkfs_super *)raw;
+            if (super->magic == TINKFS_MAGIC && super->version == TINKFS_VERSION) {
+                memcpy(table, raw + table_off, table_bytes);
+            }
+        }
+        if (image_size >= data_off + data_blocks_size) {
+            memcpy(data_blocks, raw + data_off, data_blocks_size);
+        } else if (image_size > data_off) {
+            memcpy(data_blocks, raw + data_off,
+                   (size_t)(image_size - data_off));
+        }
+        kfree(image);
+    } else {
+        tinkfs_format();
+    }
+
+    mounted = true;
+    return true;
+}
+
+bool tinkfs_sync(void) {
+    if (!mounted) {
+        return false;
+    }
+    if (backing_path[0] == '\0' || !vfs_ready()) {
+        return true;
+    }
+
+    size_t table_off = sizeof(struct tinkfs_super);
+    size_t data_off = TINKFS_DATA_START * TINKFS_BLOCK_SIZE;
+    size_t image_size = data_off + data_blocks_size;
+    uint8_t *image = (uint8_t *)kmalloc(image_size);
+    if (image == NULL) {
+        return false;
+    }
+    memset(image, 0, image_size);
+
+    struct tinkfs_super super;
+    memset(&super, 0, sizeof(super));
+    super.magic = TINKFS_MAGIC;
+    super.version = TINKFS_VERSION;
+    super.total_blocks = TINKFS_TOTAL_BLOCKS;
+    super.max_files = TINKFS_MAX_FILES;
+    super.data_start = TINKFS_DATA_START;
+    super.data_blocks = TINKFS_DATA_BLOCKS;
+
+    memcpy(image, &super, sizeof(super));
+    memcpy(image + table_off, table, sizeof(table));
+    memcpy(image + data_off, data_blocks, data_blocks_size);
+
+    bool ok = vfs_write(backing_path, image, image_size);
+    kfree(image);
+    return ok;
+}
+
+bool tinkfs_ready(void) {
+    return mounted;
+}
+
+size_t tinkfs_list(struct tinkfs_dirent *out, size_t max) {
+    size_t count = 0;
+    for (int i = 0; i < TINKFS_MAX_FILES; i++) {
+        if (!table[i].used) {
+            continue;
+        }
+        if (out != NULL && count < max) {
+            out[count] = table[i];
+        }
+        count++;
+    }
+    return count;
+}
+
+bool tinkfs_create(const char *name) {
+    if (!mounted || name == NULL || name[0] == '\0'
+     || strlen(name) >= TINKFS_NAME_LEN) {
+        return false;
+    }
+    if (find_file(name) >= 0) {
+        return true;
+    }
+    int slot = find_free_file();
+    if (slot < 0) {
+        return false;
+    }
+    memset(&table[slot], 0, sizeof(table[slot]));
+    table[slot].used = 1;
+    memcpy(table[slot].name, name, strlen(name) + 1);
+    return true;
+}
+
+bool tinkfs_write(const char *name, const void *data, uint64_t size) {
+    if (!mounted || name == NULL) {
+        return false;
+    }
+    if (!tinkfs_create(name)) {
+        return false;
+    }
+    int slot = find_file(name);
+    if (slot < 0) {
+        return false;
+    }
+
+    table[slot].block_count = 0;
+    uint32_t need = size == 0 ? 0
+        : (uint32_t)((size + TINKFS_BLOCK_SIZE - 1) / TINKFS_BLOCK_SIZE);
+    uint32_t start = 0;
+    if (need > 0) {
+        size_t found = allocate_blocks(need);
+        if (found == UINT32_MAX) {
+            return false;
+        }
+        start = (uint32_t)found;
+        memset(data_blocks + (size_t)start * TINKFS_BLOCK_SIZE, 0,
+               (size_t)need * TINKFS_BLOCK_SIZE);
+        memcpy(data_blocks + (size_t)start * TINKFS_BLOCK_SIZE, data,
+               (size_t)size);
+    }
+
+    table[slot].size = (uint32_t)size;
+    table[slot].start_block = start;
+    table[slot].block_count = need;
+    return true;
+}
+
+bool tinkfs_read(const char *name, void **data, uint64_t *size) {
+    if (!mounted || data == NULL || size == NULL) {
+        return false;
+    }
+    int slot = find_file(name);
+    if (slot < 0) {
+        return false;
+    }
+
+    uint32_t length = table[slot].size;
+    uint8_t *buffer = (uint8_t *)kmalloc(length + 1);
+    if (buffer == NULL) {
+        return false;
+    }
+    if (length > 0) {
+        memcpy(buffer, data_blocks + (size_t)table[slot].start_block
+                       * TINKFS_BLOCK_SIZE, length);
+    }
+    buffer[length] = 0;
+    *data = buffer;
+    *size = length;
+    return true;
+}
+
+bool tinkfs_remove(const char *name) {
+    if (!mounted) {
+        return false;
+    }
+    int slot = find_file(name);
+    if (slot < 0) {
+        return false;
+    }
+    memset(&table[slot], 0, sizeof(table[slot]));
+    return true;
+}
+
+uint64_t tinkfs_file_size(const char *name) {
+    int slot = find_file(name);
+    return slot < 0 ? 0 : table[slot].size;
+}
+
+bool tinkfs_exists(const char *name) {
+    return find_file(name) >= 0;
+}

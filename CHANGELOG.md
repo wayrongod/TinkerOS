@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.19.0] - 2026-12-05
+
+### Added
+
+- `TinkFS`, a custom own filesystem (`kernel/src/tinkfs.c`), independent of
+  FAT32. `TINKFS_MAGIC`, version, superblock + file-table + contiguous data
+  layout, `TINKFS_MAX_FILES 32`, `TINKFS_BLOCK_SIZE 512`, `TINKFS_DATA_BLOCKS`.
+- `tinkfs_format`, `tinkfs_mount`, `tinkfs_sync`, `tinkfs_create`,
+  `tinkfs_write`, `tinkfs_read`, `tinkfs_remove`, `tinkfs_list`,
+  `tinkfs_exists`, `tinkfs_file_size`. Flat single-directory, contiguous
+  block allocation. Persisted by `tinkfs_sync` to a FAT32-backed file
+  (`/TINKFS.TFS` by default) while FAT32 ESP remains the boot/root fs.
+- Kernel shell `tinkfs`/`tfs`: `format|mount|sync|list|write NAME TEXT|cat
+  NAME|rm NAME`, auto-mounts `/TINKFS.TFS`.
+- Own FS runs alongside FAT32; boot still reads `KERNEL.ELF` from FAT32 ESP.
+
 ## [0.18.0] - 2026-12-05
 
 ### Added
@@ -407,7 +423,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/wayrongod/TinkerOS/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/wayrongod/TinkerOS/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/wayrongod/TinkerOS/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...v0.16.0

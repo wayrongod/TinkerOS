@@ -20,6 +20,7 @@
 #include "serial.h"
 #include "string.h"
 #include "timer.h"
+#include "tinkfs.h"
 #include "tink.h"
 #include "version.h"
 #include "vfs.h"
@@ -85,6 +86,64 @@ static char *next_argument(char **cursor) {
 
     *cursor = p;
     return argument;
+}
+
+static void tinkfs_command(const char *args) {
+    while (*args == ' ') { args++; }
+    char action[16];
+    size_t i = 0;
+    while (*args != '\0' && *args != ' ' && i + 1 < sizeof(action)) {
+        action[i++] = *args++;
+    }
+    action[i] = '\0';
+    while (*args == ' ') { args++; }
+    char name[TINKFS_NAME_LEN];
+    i = 0;
+    const char *cursor = args;
+    while (*cursor != '\0' && *cursor != ' ' && i + 1 < sizeof(name)) {
+        name[i++] = *cursor++;
+    }
+    name[i] = '\0';
+    while (*cursor == ' ') { cursor++; }
+
+    if (!tinkfs_ready()) {
+        tinkfs_mount("/TINKFS.TFS");
+    }
+
+    if (strcmp(action, "format") == 0) {
+        tinkfs_format();
+        kprintf("tinkfs: formatted\n");
+    } else if (strcmp(action, "mount") == 0) {
+        tinkfs_mount(name[0] != '\0' ? name : "/TINKFS.TFS");
+        kprintf("tinkfs: mounted\n");
+    } else if (strcmp(action, "sync") == 0) {
+        kprintf(tinkfs_sync() ? "tinkfs: synced\n" : "tinkfs: sync failed\n");
+    } else if (strcmp(action, "list") == 0 || action[0] == '\0') {
+        struct tinkfs_dirent entries[TINKFS_MAX_FILES];
+        size_t count = tinkfs_list(entries, TINKFS_MAX_FILES);
+        kprintf("TinkFS: %lu files\n", (unsigned long)count);
+        for (size_t k = 0; k < count; k++) {
+            kprintf("%lu %s\n", (unsigned long)entries[k].size, entries[k].name);
+        }
+    } else if (strcmp(action, "write") == 0) {
+        if (name[0] == '\0') { kprintf("usage: tinkfs write NAME TEXT\n"); return; }
+        const char *text = cursor;
+        tinkfs_write(name, text, (uint64_t)strlen(text));
+        kprintf(tinkfs_exists(name) ? "tinkfs: wrote %s\n" : "tinkfs: write failed\n", name);
+    } else if (strcmp(action, "append") == 0) {
+        kprintf("tinkfs: append not supported in v1\n");
+    } else if (strcmp(action, "cat") == 0) {
+        void *data = NULL; uint64_t size = 0;
+        if (name[0] == '\0' || !tinkfs_read(name, &data, &size)) {
+            kprintf("tinkfs: no such file\n"); return;
+        }
+        for (uint64_t k = 0; k < size; k++) { kprintf("%c", ((char *)data)[k]); }
+        if (size == 0 || ((char *)data)[size - 1] != '\n') { kprintf("\n"); }
+    } else if (strcmp(action, "rm") == 0) {
+        kprintf(tinkfs_remove(name) ? "tinkfs: removed\n" : "tinkfs: rm failed\n");
+    } else {
+        kprintf("usage: tinkfs format|mount|sync|list|write NAME TEXT|cat NAME|rm NAME\n");
+    }
 }
 
 static void reboot(void) {
@@ -528,6 +587,8 @@ static void execute_command(char *line) {
         console_clear();
     } else if (strcmp(command, "fault") == 0) {
         trigger_fault();
+    } else if (strcmp(command, "tinkfs") == 0 || strcmp(command, "tfs") == 0) {
+        tinkfs_command(cursor);
     } else if (strcmp(command, "reboot") == 0) {
         kprintf("rebooting...\n");
         reboot();

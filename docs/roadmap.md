@@ -4,12 +4,12 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.18.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Текущий релиз — 0.19.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4,
 `fork`/`exec`/`waitpid`) и 9 (`tink`) готовы; pipes и shell-конвейеры готовы; из вехи 3 готовы физический
 аллокатор, HHDM, map/unmap, W^X, `kmalloc`/`kfree`, guard pages и stack
 canary; из вехи 7 готовы минимальная libc, user-space shell `/BIN/SH`,
-`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — своя ФС, installer, APIC/SMP и GUI., APIC/SMP, своя ФС, installer и GUI.
+`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — TinkFS-as-root, installer, APIC/SMP и GUI., APIC/SMP, своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -82,7 +82,9 @@ canary и per-process пространства готовы. Осталось: �
 - [x] VFS-слой (`vfs_init`, `vfs_list`, `vfs_cat`)
 - [x] FAT32 read/write на ESP (GPT-поиск раздела, BPB, FAT-цепочки, 8.3,
   создание/удаление файлов и каталогов)
-- [ ] Своя ФС: суперблок, inode, каталоги, bitmap
+- [x] `tink` работает поверх FAT32
+- [x] **TinkFS**: своя ФС, `tinkfs`, `tinkfs_sync`, `/TINKFS.TFS`.
+- [ ] TinkFS как корневая VFS-FS / отдельный раздел: суперблок, inode, каталоги, bitmap
 - [ ] Монтирование, пути, права
 - [ ] Утилита `fsck`
 
