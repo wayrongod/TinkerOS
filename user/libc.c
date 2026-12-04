@@ -71,6 +71,18 @@ long sys_dup2(int oldfd, int newfd) {
     return syscall6(SYS_DUP2, oldfd, newfd, 0, 0, 0, 0);
 }
 
+long sys_kill(int pid, int sig) {
+    return syscall6(SYS_KILL, pid, sig, 0, 0, 0, 0);
+}
+
+long sys_signal(int sig, sig_handler_t handler) {
+    return syscall6(SYS_SIGNAL, sig, (long)handler, 0, 0, 0, 0);
+}
+
+long sys_pause(void) {
+    return syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+}
+
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out) {
     return syscall6(SYS_READDIR, (long)path, (long)index, (long)out, 0, 0, 0);
 }

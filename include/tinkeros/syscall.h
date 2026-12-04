@@ -24,6 +24,23 @@
 #define SYS_GETPPID 19
 #define SYS_PIPE 20
 #define SYS_DUP2 21
+#define SYS_KILL 22
+#define SYS_SIGNAL 23
+#define SYS_SIGRETURN 24
+#define SYS_PAUSE 25
+
+#define SIGHUP 1
+#define SIGINT 2
+#define SIGQUIT 3
+#define SIGKILL 9
+#define SIGTERM 15
+#define SIGCHLD 17
+#define SIGCONT 18
+#define SIGSTOP 19
+
+#define NSIG 32
+#define SIG_DFL 0
+#define SIG_IGN 1
 
 #define TINKER_WAIT_NOHANG 1
 

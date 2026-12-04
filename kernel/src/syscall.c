@@ -12,6 +12,7 @@
 #include "process.h"
 #include "scheduler.h"
 #include "serial.h"
+#include "signal.h"
 #include "syscall.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -457,6 +458,11 @@ static int fork_process(struct process *parent) {
     child->kernel_stack_top = child->kernel_stack_base
                             + PROCESS_KERNEL_STACK_SIZE;
 
+    memcpy(child->signal_handlers, parent->signal_handlers,
+           sizeof(child->signal_handlers));
+    child->blocked_signals = parent->blocked_signals;
+    child->pending_signals = 0;
+
     if (!process_copy_files(parent, child)) {
         discard_process(child);
         return -1;
@@ -697,6 +703,48 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
                                             (int *)arg2, (int)arg3);
         case SYS_GETPPID:
             return process != NULL ? (uint64_t)process->parent_pid : 0;
+        case SYS_KILL: {
+            int target_pid = (int)arg1;
+            int sig = (int)arg2;
+            if (sig == 0) {
+                return process_by_pid(target_pid) != NULL ? 0 : (uint64_t)-1;
+            }
+            struct process *target = process_by_pid(target_pid);
+            if (target == NULL || signal_raise(target, sig) < 0) {
+                return (uint64_t)-1;
+            }
+            if (sig == SIGKILL || sig == SIGSTOP || sig == SIGCONT
+             || target->state == PROCESS_WAITING) {
+                scheduler_wake_signal(target->pid);
+            }
+            return 0;
+        }
+        case SYS_SIGNAL: {
+            if (process == NULL) {
+                return (uint64_t)-1;
+            }
+            return (uint64_t)signal_set_handler(process, (int)arg1, arg2);
+        }
+        case SYS_SIGRETURN: {
+            if (process == NULL) {
+                return (uint64_t)-1;
+            }
+            uint64_t sigframe_addr = syscall_user_rsp;
+            if (signal_restore(process, sigframe_addr) < 0) {
+                return (uint64_t)-1;
+            }
+            syscall_switch_frame = (uint64_t)(uintptr_t)&process->saved_signal_frame;
+            return 0;
+        }
+        case SYS_PAUSE: {
+            if (process == NULL) {
+                return (uint64_t)-1;
+            }
+            process->state = PROCESS_WAITING;
+            process->wait_pipe = -1;
+            scheduler_yield();
+            return (uint64_t)-1;
+        }
         case SYS_EXIT:
             if (arg1 != 0 && process != NULL && process->parent_pid == 0) {
                 kprintf("\n[user exited with code %lu]\n",

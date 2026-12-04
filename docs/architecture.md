@@ -203,7 +203,8 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `SYS_WRITE`, `SYS_READ`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_LSEEK`,
 `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
 `SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR`, `SYS_FORK`,
-`SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID`, `SYS_PIPE`, `SYS_DUP2` и `SYS_EXIT`.
+`SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID`, `SYS_PIPE`, `SYS_DUP2`, `SYS_KILL`, `SYS_SIGNAL`, `SYS_SIGRETURN`,
+`SYS_PAUSE` и `SYS_EXIT`.
 `SYS_READ` с консольным fd 0 читает клавиатуру или serial, `SYS_OPEN`
 загружает файл через VFS и кладёт его в per-process таблицу открытых
 файлов. Единый диспетчер `read_descriptor`/`write_descriptor` работает
@@ -255,7 +256,7 @@ shell) освобождаются автоматически.
 
 Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
 чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH`,
-`/BIN/CORE`, `/BIN/FORKTEST` и `/BIN/PIPETEST`. User shell оставляет
+`/BIN/CORE`, `/BIN/FORKTEST`, `/BIN/PIPETEST` и `/BIN/SIGTEST`. User shell оставляет
 себе `help`, `run`, `runbg`, `wait` и `exit`, а остальные команды
 запускает дочерним процессом через `fork`, `exec` и `waitpid` с `argv[0]`,
 равным имени команды. Конвейеры `cmd1 | cmd2 | cmd3` и перенаправление
@@ -265,7 +266,8 @@ shell) освобождаются автоматически.
 `rm`, `mkdir`, `touch`, `write`, `append`, `echo`, `ps`, `pid`, `ppid`,
 `clear`; его можно вызвать и напрямую: `run /bin/core COMMAND ARGS`.
 `/BIN/FORKTEST` проверяет `fork`, `waitpid` и код возврата 42,
-`/BIN/PIPETEST` — блокирующий pipe на 20000 байт. Из kernel shell
+`/BIN/PIPETEST` — блокирующий pipe на 20000 байт, `/BIN/SIGTEST` —
+сигналы SIGINT/SIGTERM/SIGKILL. Из kernel shell
 user space стартует командой `user` (синоним `sh`).
 
 ## Процессы и планировщик
@@ -325,6 +327,7 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - `scheduler.c` — round-robin, переключение CR3/стека, zombie и reap.
 - `process.c` — таблица процессов, страницы, файлы и копирование при fork.
 - `pipe.c` — анонимные pipes, кольцевой буфер и счётчики ссылок.
+- `signal.c` — сигналы, handler table, `sigframe`, доставка и `sigreturn`.
 - `vfs.c` / `fat32.c` — VFS и FAT32 read/write.
 - `pmm.c` / `vmm.c` / `heap.c` — физическая и виртуальная память, куча.
 - `ata.c` — ATA PIO.
@@ -353,7 +356,8 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
   конкурентного доступа нескольких процессов к одному файлу пока нет.
 - `fork` копирует все user-страницы целиком, без COW; `exec` временно
   держит staging address space и новый kernel stack.
-- Нет сигналов. Pipes анонимные и без `O_NONBLOCK`; нет именованных
+- Нет `sigprocmask`/`sigsuspend`, `sigaction`-структур, `SIGALRM`, `SIGSTOP`
+  stopping, `SIGPIPE`, проверок прав в `kill`. Pipes анонимные и без `O_NONBLOCK`; нет именованных
   pipes (FIFO) и `poll`/`select`.
 - Coreutils собраны одним multi-call бинарником, а не набором файлов.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
@@ -362,6 +366,6 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: signals, COW-fork, `poll`/`select`, отдельные
+Следующий шаг: COW-fork, `poll`/`select`, отдельные
 coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.

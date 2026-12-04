@@ -6,6 +6,7 @@
 
 #include "heap.h"
 #include "pipe.h"
+#include "signal.h"
 #include "pmm.h"
 #include "vfs.h"
 #include "vmm.h"
@@ -17,6 +18,7 @@ void process_init_fds(struct process *process) {
     if (process == NULL) {
         return;
     }
+    signal_init(process);
 
     memset(process->files, 0, sizeof(process->files));
     process->wait_pipe = -1;

@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct interrupt_frame;
+#include "interrupts.h"
+#include <tinkeros/syscall.h>
 
 #define PROCESS_MAX 16
 #define PROCESS_NAME_LEN 32
@@ -57,6 +58,10 @@ struct process {
     uint64_t pages[PROCESS_MAX_PAGES];
     size_t page_count;
     struct process_file files[PROCESS_MAX_FILES];
+    uint64_t signal_handlers[NSIG];
+    uint32_t pending_signals;
+    uint32_t blocked_signals;
+    struct interrupt_frame saved_signal_frame;
 };
 
 void process_table_init(void);

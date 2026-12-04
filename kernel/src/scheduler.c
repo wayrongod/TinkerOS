@@ -7,6 +7,7 @@
 #include "gdt.h"
 #include "heap.h"
 #include "pmm.h"
+#include "signal.h"
 #include "syscall.h"
 #include "vmm.h"
 
@@ -131,6 +132,23 @@ void scheduler_wait_for(int pid) {
     current_process->state = PROCESS_WAITING;
 }
 
+static void kill_now(struct process *process, uint64_t code) {
+    if (process == NULL || process->state == PROCESS_FREE
+     || process->state == PROCESS_EXITED) {
+        return;
+    }
+    process->state = PROCESS_EXITED;
+    process->exit_code = code;
+    process->pending_signals = 0;
+    reparent_children(process);
+    wake_waiters(process);
+    release_resources(process);
+    scheduler_wake_signal(process->pid);
+    if (process->parent_pid == 0) {
+        process_reap(process);
+    }
+}
+
 struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
     struct process *current = current_process;
     if (current == NULL) {
@@ -180,6 +198,40 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         return frame;
     }
 
+    int inject_sig = 0;
+    while (next != NULL) {
+        int sig = signal_pick(next);
+        if (sig == 0) {
+            break;
+        }
+        int act = signal_action(next, sig);
+        if (act == SA_TERMINATE) {
+            kill_now(next, 128 + (uint64_t)sig);
+            next = find_next_ready();
+            if (next == NULL) {
+                if (current->state != PROCESS_EXITED) {
+                    next = current;
+                } else {
+                    next = process_at(0);
+                    if (next != NULL && next->state == PROCESS_EXITED) {
+                        next = NULL;
+                    }
+                    if (next != NULL) {
+                        next->state = PROCESS_READY;
+                    }
+                }
+            }
+        } else if (act == SA_HANDLER) {
+            inject_sig = sig;
+            break;
+        } else {
+            break;
+        }
+    }
+    if (next == NULL) {
+        return frame;
+    }
+
     current_process = next;
     next->state = PROCESS_RUNNING;
 
@@ -202,6 +254,10 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         }
     }
 
+    if (inject_sig != 0) {
+        signal_inject(next, inject_sig);
+    }
+
     if (next->frame == NULL) {
         return frame;
     }
@@ -219,6 +275,23 @@ void scheduler_wake_pipe(int pipe_id) {
             continue;
         }
         if (process->wait_pipe != pipe_id) {
+            continue;
+        }
+        process->wait_pipe = -1;
+        process->state = PROCESS_READY;
+    }
+}
+
+void scheduler_wake_signal(int pid) {
+    if (pid < 0) {
+        return;
+    }
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        struct process *process = process_at(i);
+        if (process == NULL || process->state != PROCESS_WAITING) {
+            continue;
+        }
+        if (process->pid != pid) {
             continue;
         }
         process->wait_pipe = -1;

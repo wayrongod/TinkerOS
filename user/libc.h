@@ -20,6 +20,11 @@ long sys_waitpid(int pid, int *status, int options);
 long sys_getppid(void);
 long sys_pipe(int fds[2]);
 long sys_dup2(int oldfd, int newfd);
+
+typedef void (*sig_handler_t)(int);
+long sys_kill(int pid, int sig);
+long sys_signal(int sig, sig_handler_t handler);
+long sys_pause(void);
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out);
 long sys_getproc(size_t index, struct tinker_procinfo *out);
 long sys_mkdir(const char *path);

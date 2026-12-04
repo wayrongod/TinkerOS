@@ -13,6 +13,7 @@
 #include "scheduler.h"
 #include "tinkeros/boot_info.h"
 #include "vfs.h"
+#include "signal.h"
 #include "vmm.h"
 
 #define ELF_MAGIC 0x464C457F
@@ -168,6 +169,14 @@ static int map_image(struct process *process, const void *data, uint64_t size,
         kprintf("run: cannot map user stack\n");
         return -1;
     }
+
+    static const uint8_t sigtramp[] = { 0xB8, 0x18, 0x00, 0x00, 0x00, 0x0F, 0x05, 0xC3 };
+    uint8_t *tramp_page = NULL;
+    if (!map_process_page(process, SIGTRAMP_VA, VMM_FLAG_READ | VMM_FLAG_USER, &tramp_page)) {
+        kprintf("run: cannot map signal trampoline\n");
+        return -1;
+    }
+    memcpy(tramp_page, sigtramp, sizeof(sigtramp));
 
     uint64_t user_stack_top = 0;
     if (!build_user_stack(stack_page, &user_stack_top, argv)) {

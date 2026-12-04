@@ -14,7 +14,7 @@ process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.14.0
+TinkerOS 0.15.0
   ==================================================
   a small x86_64 operating system
   GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.14.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.15.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.14.0)
+## Что уже работает (0.15.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -135,6 +135,10 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
       parent/child связи и `getppid`
 - [x] Анонимные pipes: `SYS_PIPE`, буферизованная передача, блокирующие
       read/write, EOF по закрытию write-конца, счётчики ссылок и `SYS_DUP2`
+- [x] Unix-сигналы: `SYS_KILL`, `SYS_SIGNAL`, `SYS_SIGRETURN`, `SYS_PAUSE`,
+      handler table, `SIGKILL`/`SIGTERM`/`SIGINT`/`SIGHUP`/`SIGQUIT`,
+      `SIGCHLD`, `SIG_IGN`, безопасная доставка user-handler через `sigframe`
+      и kernel-trampoline; `kill PID [SIG]`; `/BIN/SIGTEST`
 - [x] Shell pipelines и redirection: `cmd1 | cmd2`, `cmd > file`, `cmd >> file`,
       `cmd < file`, несколько стадий, `fork` + `exec` на каждой
 - [x] Вытесняющий планировщик: round-robin на PIT 100 Гц и `int $0xff`,
@@ -143,7 +147,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `/BIN/FORKTEST`,
       `/BIN/PIPETEST`, `open/read/write/close`, `readdir`, `spawn`, `fork`,
       `exec`, `waitpid`, `pipe`, `dup2`, `getpid`, `getppid`, `yield`,
-      `mkdir`, `create`, `remove`
+      `mkdir`, `create`, `remove`, `kill`, `signal`, `pause`
 - [x] Запись файлов из ring 3: `O_WRONLY`, `O_CREAT`, `O_TRUNC`, `O_APPEND`;
       данные сбрасываются на FAT32 при `close` и выходе процесса
 - [x] `/BIN/CORE`: отдельный multi-call coreutils (`ls`, `cat`, `cp`, `mv`,
@@ -181,7 +185,7 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 стандартной библиотеки и без внешних runtime-зависимостей.
 
 Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.14.0`, ядро получает карту памяти и
+загрузчик — `TinkerOS UEFI 0.15.0`, ядро получает карту памяти и
 framebuffer, поднимает прерывания, входит в kernel shell и запускает
 user-space shell `/BIN/SH`.
 
@@ -196,8 +200,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.14.0-x86_64.img.xz
-sudo dd if=tinkeros-0.14.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.15.0-x86_64.img.xz
+sudo dd if=tinkeros-0.15.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -434,7 +438,8 @@ TinkerOS/
 - Процессы изолированы по user PML4, но kernel half общий для всех.
 - Запись файлов буферизуется в памяти процесса и сбрасывается на FAT32 при
   `close` или выходе; общего page cache и mmap пока нет.
-- Нет сигналов и pipe; `fork` копирует address space целиком, без COW.
+- Нет `sigprocmask`/`SIGALRM`/`SIGPIPE`; `fork` копирует address space
+  целиком, без COW.
 - `exec` сначала собирает новый образ в staging address space, поэтому при
   ошибке старый процесс продолжает работу; при успехе выделяется новый
   kernel stack, а старый освобождается отложенно.

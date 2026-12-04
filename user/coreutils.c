@@ -335,6 +335,29 @@ int main(int argc, char **argv) {
         putchar('\n');
         return 0;
     }
+    if (strcmp(name, "kill") == 0) {
+        if (argc < 2) {
+            puts("usage: kill PID [SIG]");
+            return 1;
+        }
+        int kpid = 0;
+        for (const char *c = argv[1]; *c != '\0'; c++) {
+            if (*c < '0' || *c > '9') { return 1; }
+            kpid = kpid * 10 + (*c - '0');
+        }
+        int sig = argc > 2 ? 0 : SIGTERM;
+        if (argc > 2) {
+            for (const char *c = argv[2]; *c != '\0'; c++) {
+                if (*c < '0' || *c > '9') { return 1; }
+                sig = sig * 10 + (*c - '0');
+            }
+        }
+        if (sys_kill(kpid, sig) < 0) {
+            puts("kill: failed");
+            return 1;
+        }
+        return 0;
+    }
     if (strcmp(name, "clear") == 0) {
         return sys_clear() < 0 ? 1 : 0;
     }

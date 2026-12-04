@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.15.0] - 2026-12-05
+
+### Added
+
+- Unix-like signals. Per-process handler table, pending/blocked masks,
+  `SYS_KILL 22`, `SYS_SIGNAL 23`, `SYS_SIGRETURN 24`, `SYS_PAUSE 25`.
+- Signal numbers `SIGHUP SIGINT SIGQUIT SIGKILL SIGTERM SIGCHLD SIGCONT
+  SIGSTOP`, `NSIG 32`, `SIG_DFL`, `SIG_IGN`. `SIGKILL`/`SIGSTOP` cannot be
+  caught or ignored. Default action terminates `SIGHUP/SIGINT/SIGQUIT/
+  SIGKILL/SIGTERM`, ignores `SIGCHLD/SIGCONT/SIGSTOP`, other signals ignored;
+  exit code is `128 + sig`. `fork` inherits handlers/mask, clears pending;
+  `exec` preserves them.
+- Safe user-handler delivery on the full interrupt frame: `struct sigframe`
+  saved on the user stack, handler entered with `rdi = sig`, a kernel-mapped
+  executable trampoline page at `SIGTRAMP_VA` calling `SYS_SIGRETURN`, and
+  `syscall_switch_frame` iretq restoring the original frame. Delivery happens
+  on scheduler return to user mode only. `SYS_KILL` with `sig == 0` checks
+  existence. `scheduler_wake_signal()`.
+- libc `sys_kill`, `sys_signal`, `sys_pause`, `sig_handler_t`.
+- `/BIN/SIGTEST`: SIGINT handler + restore, SIGTERM default kill (143),
+  SIGKILL (137).
+- coreutils `kill PID [SIG]` (default SIGTERM).
+- Kernel `pipe` retained; signals compose with `fork`/`exec`/`waitpid`/pipes.
+
 ## [0.14.0] - 2026-12-05
 
 ### Added
@@ -327,7 +351,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...v0.12.0
