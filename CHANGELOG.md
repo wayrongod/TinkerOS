@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.18.0] - 2026-12-05
+
+### Added
+
+- Separate coreutils binaries in `/BIN`: `ls cat cp mv rm mkdir touch write
+  append echo ps pid ppid kill clear`, in addition to multi-call `/BIN/CORE`
+  (still supported via `argv[0]`/`core` dispatch). Same `coreutils.c`,
+  copied to `::/BIN/<name>`.
+- User shell resolves external commands to `/bin/<command>` (paths starting
+  with `/` used as-is); `/bin/core` kept as fallback-compatible multi-call.
+  Works for pipelines and `run PATH`.
+
+### Changed
+
+- `execute_command` no longer hardcodes `/bin/core`; `run_pipeline` execs
+  `/bin/<argv[0]>`.
+
 ## [0.17.0] - 2026-12-05
 
 ### Added
@@ -390,7 +407,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/wayrongod/TinkerOS/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/wayrongod/TinkerOS/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...v0.15.0

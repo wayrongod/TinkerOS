@@ -4,12 +4,12 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.17.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Текущий релиз — 0.18.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4,
 `fork`/`exec`/`waitpid`) и 9 (`tink`) готовы; pipes и shell-конвейеры готовы; из вехи 3 готовы физический
 аллокатор, HHDM, map/unmap, W^X, `kmalloc`/`kfree`, guard pages и stack
 canary; из вехи 7 готовы минимальная libc, user-space shell `/BIN/SH`,
-`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — отдельные coreutils-бинарники, APIC/SMP, своя ФС, installer и GUI.
+`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — своя ФС, installer, APIC/SMP и GUI., APIC/SMP, своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -132,7 +132,7 @@ user-space `/BIN/SH` читает файлы, создаёт каталоги, �
       `touch`, `write`, `append`, `echo`, `ps`, `pid`, `ppid`, `clear`
 - [x] `/BIN/FORKTEST` — проверка `fork`/`waitpid` и кода возврата
 - [ ] `init` и автоматический старт user space при загрузке
-- [ ] Разнести coreutils по отдельным ELF-бинарникам
+- [x] Отдельные coreutils-бинарники `/BIN/<cmd>` + `/BIN/CORE`.
 - [ ] Редактор, компилятор (tinycc/порт gcc)
 - [ ] Динамический линкер
 

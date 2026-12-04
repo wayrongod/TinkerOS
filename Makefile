@@ -225,6 +225,21 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK)
 	mcopy -i $(IMAGE)@@1M $(USER_HELLO) ::/BIN/hello
 	mcopy -i $(IMAGE)@@1M $(USER_SH) ::/BIN/sh
 	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/core
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/ls
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/cat
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/cp
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/mv
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/rm
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/mkdir
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/touch
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/write
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/append
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/echo
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/ps
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/pid
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/ppid
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/kill
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/clear
 	mcopy -i $(IMAGE)@@1M $(USER_FORK) ::/BIN/forktest
 	mcopy -i $(IMAGE)@@1M $(USER_PIPE) ::/BIN/pipetest
 	mcopy -i $(IMAGE)@@1M $(USER_SIG) ::/BIN/sigtest

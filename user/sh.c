@@ -167,6 +167,21 @@ static int parse_segment(char *text, char **argv, int argcap,
     return argc;
 }
 
+static void command_path(const char *command, char *buffer, size_t size) {
+    if (command[0] == '/') {
+        size_t i = 0;
+        while (i + 1 < size && command[i] != '\0') { buffer[i] = command[i]; i++; }
+        buffer[i] = '\0';
+        return;
+    }
+    const char *prefix = "/bin/";
+    size_t o = 0;
+    while (o + 1 < size && prefix[o] != '\0') { buffer[o] = prefix[o]; o++; }
+    size_t i = 0;
+    while (o + 1 < size && command[i] != '\0') { buffer[o++] = command[i++]; }
+    buffer[o] = '\0';
+}
+
 static int run_process(const char *path, char **arguments, int wait) {
     long pid = sys_fork();
     if (pid < 0) {
@@ -229,7 +244,10 @@ static void run_segment_child(char **argv, const char *in_path,
     if (argv[0] != NULL && strcmp(argv[0], "run") == 0 && argv[1] != NULL) {
         sys_exec(argv[1], &argv[1]);
     } else {
-        sys_exec("/bin/core", argv);
+        char command_binary[64];
+        command_path(argv[0] != NULL ? argv[0] : "", command_binary,
+                     sizeof(command_binary));
+        sys_exec(command_binary, argv);
     }
 
     out("sh: exec failed: ");
@@ -376,7 +394,9 @@ static void execute_command(int argc, char **argv) {
         return;
     }
 
-    if (run_process("/bin/core", argv, 1) < 0) {
+    char command_binary[64];
+    command_path(command, command_binary, sizeof(command_binary));
+    if (run_process(command_binary, argv, 1) < 0) {
         out("sh: command not found: ");
         puts(command);
     }

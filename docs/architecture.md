@@ -259,10 +259,13 @@ shell) освобождаются автоматически.
 
 Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
 чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH`,
-`/BIN/CORE`, `/BIN/FORKTEST`, `/BIN/PIPETEST` и `/BIN/SIGTEST`. User shell оставляет
+`/BIN/CORE`, отдельные `/BIN/<cmd>`, `/BIN/FORKTEST`, `/BIN/PIPETEST` и
+`/BIN/SIGTEST`. User shell оставляет
 себе `help`, `run`, `runbg`, `wait` и `exit`, а остальные команды
-запускает дочерним процессом через `fork`, `exec` и `waitpid` с `argv[0]`,
-равным имени команды. Конвейеры `cmd1 | cmd2 | cmd3` и перенаправление
+запускает дочерним процессом `/bin/<command>` через `fork`, `exec` и
+`waitpid`, `argv[0]` = имя команды. Один и тот же multi-call `/BIN/CORE`
+копируется в `/BIN/ls`, `/BIN/cat`, `/BIN/echo`, … и работает и отдельно,
+и как `/BIN/CORE COMMAND`. Конвейеры `cmd1 | cmd2 | cmd3` и перенаправление
 `>`, `>>`, `<`: каждая стадия — отдельный `fork` + `exec`, pipe/fd
 подключается к fd 0/1 через `dup2`, shell закрывает свои копии и ждёт
 всех детей `waitpid`. `cat` без аргументов читает stdin. `/BIN/CORE` — multi-call coreutils: `ls`, `cat`, `cp`, `mv`,
@@ -365,13 +368,14 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Нет `sigprocmask`/`sigsuspend`, `sigaction`-структур, `SIGALRM`, `SIGSTOP`
   stopping, `SIGPIPE`, проверок прав в `kill`. Pipes анонимные и без `O_NONBLOCK`; нет именованных
   pipes (FIFO) и `poll`/`select`.
-- Coreutils собраны одним multi-call бинарником, а не набором файлов.
+- Coreutils — один исходник `coreutils.c`, собирается в multi-call
+  `/BIN/CORE` и копируется в отдельные `/BIN/<cmd>`.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
 - PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
 - `tink` работает поверх FAT32, своей ФС пока нет.
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: отдельные coreutils-бинарники, `poll`/`select`, отдельные
+Следующий шаг: своя ФС, `poll`/`select`, отдельные
 coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.
