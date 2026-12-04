@@ -138,6 +138,19 @@ void process_release_image(struct process *process) {
     process->pml4 = 0;
 }
 
+void process_replace_page(struct process *process, uint64_t old_physical,
+                          uint64_t new_physical) {
+    if (process == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < process->page_count; i++) {
+        if (process->pages[i] == old_physical) {
+            process->pages[i] = new_physical;
+            return;
+        }
+    }
+}
+
 void process_reap(struct process *process) {
     if (process == NULL || process == &processes[0]) {
         return;

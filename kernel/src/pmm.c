@@ -12,6 +12,7 @@
 #define PMM_LOW_RESERVED (1024ULL * 1024ULL)
 
 static uint8_t bitmap[PMM_MAX_PAGES / 8];
+static uint16_t page_refs[PMM_MAX_PAGES];
 static uint64_t total_pages;
 static uint64_t free_pages;
 static uint64_t search_hint;
@@ -38,6 +39,7 @@ static uint64_t align_down(uint64_t value, uint64_t alignment) {
 
 void pmm_init(const struct boot_info *info) {
     memset(bitmap, 0xff, sizeof(bitmap));
+    memset(page_refs, 0, sizeof(page_refs));
     total_pages = 0;
     free_pages = 0;
     search_hint = PMM_LOW_RESERVED / PMM_PAGE_SIZE;
@@ -83,6 +85,7 @@ uint64_t pmm_alloc_page(void) {
     for (uint64_t page = search_hint; page < PMM_MAX_PAGES; page++) {
         if (!page_used(page)) {
             mark_used(page);
+            page_refs[page] = 1;
             free_pages--;
             search_hint = page + 1;
             return page * PMM_PAGE_SIZE;
@@ -95,6 +98,7 @@ uint64_t pmm_alloc_page(void) {
          page++) {
         if (!page_used(page)) {
             mark_used(page);
+            page_refs[page] = 1;
             free_pages--;
             search_hint = page + 1;
             return page * PMM_PAGE_SIZE;
@@ -112,13 +116,40 @@ void pmm_free_page(uint64_t physical_address) {
     }
 
     uint64_t page = physical_address / PMM_PAGE_SIZE;
-    if (page_used(page)) {
-        mark_free(page);
-        free_pages++;
-        if (page < search_hint) {
-            search_hint = page;
-        }
+    if (!page_used(page)) {
+        return;
     }
+    if (page_refs[page] > 1) {
+        page_refs[page]--;
+        return;
+    }
+    page_refs[page] = 0;
+    mark_free(page);
+    free_pages++;
+    if (page < search_hint) {
+        search_hint = page;
+    }
+}
+
+void pmm_ref_page(uint64_t physical_address) {
+    if ((physical_address & (PMM_PAGE_SIZE - 1)) != 0
+     || physical_address < PMM_LOW_RESERVED
+     || physical_address >= PMM_MAX_PHYS) {
+        return;
+    }
+    uint64_t page = physical_address / PMM_PAGE_SIZE;
+    if (page_used(page)) {
+        page_refs[page]++;
+    }
+}
+
+uint16_t pmm_refcount(uint64_t physical_address) {
+    if ((physical_address & (PMM_PAGE_SIZE - 1)) != 0
+     || physical_address < PMM_LOW_RESERVED
+     || physical_address >= PMM_MAX_PHYS) {
+        return 0;
+    }
+    return page_refs[physical_address / PMM_PAGE_SIZE];
 }
 
 uint64_t pmm_total_pages(void) {

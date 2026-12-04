@@ -7,6 +7,8 @@
 
 #include "tinkeros/boot_info.h"
 
+struct process;
+
 #define VMM_PAGE_SIZE 4096ULL
 
 #define VMM_FLAG_READ   0x001ULL
@@ -28,6 +30,11 @@ uint64_t vmm_create_user_pml4(void);
 bool vmm_clone_user_pml4(uint64_t source_pml4, uint64_t destination_pml4,
                          uint64_t *pages, size_t *page_count,
                          size_t max_pages);
+bool vmm_clone_user_pml4_cow(uint64_t source_pml4, uint64_t destination_pml4,
+                             uint64_t *pages, size_t *page_count,
+                             size_t max_pages);
+bool vmm_handle_cow_fault(struct process *process, uint64_t virtual_address);
+void vmm_tlb_flush(void);
 void vmm_destroy_user_pml4(uint64_t pml4_physical);
 void vmm_switch_address_space(uint64_t pml4_physical);
 void vmm_map_current_stack(uint64_t pml4_physical);

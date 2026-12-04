@@ -40,6 +40,7 @@ USER_CORE   := $(BUILD_DIR)/user-coreutils.elf
 USER_FORK   := $(BUILD_DIR)/user-forktest.elf
 USER_PIPE   := $(BUILD_DIR)/user-pipetest.elf
 USER_SIG    := $(BUILD_DIR)/user-sigtest.elf
+USER_COW    := $(BUILD_DIR)/user-cowtest.elf
 
 USER_CFLAGS := \
     -std=gnu11 -O2 -g \
@@ -193,7 +194,11 @@ $(USER_SIG): user/sigtest.c user/libc.h $(USER_LIBC) $(USER_CRT0)
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/sigtest.c $(USER_LIBC) $(USER_CRT0)
 
-$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK) $(USER_PIPE) $(USER_SIG)
+$(USER_COW): user/cowtest.c user/libc.h $(USER_LIBC) $(USER_CRT0)
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/cowtest.c $(USER_LIBC) $(USER_CRT0)
+
+$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK) $(USER_PIPE) $(USER_SIG) $(USER_COW)
 	@command -v parted >/dev/null 2>&1 || { \
 		echo "error: parted not found. Install it with:"; \
 		echo "  sudo apt install parted mtools"; \
@@ -218,6 +223,7 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK)
 	mcopy -i $(IMAGE)@@1M $(USER_FORK) ::/BIN/forktest
 	mcopy -i $(IMAGE)@@1M $(USER_PIPE) ::/BIN/pipetest
 	mcopy -i $(IMAGE)@@1M $(USER_SIG) ::/BIN/sigtest
+	mcopy -i $(IMAGE)@@1M $(USER_COW) ::/BIN/cowtest
 	printf 'name: hello\nversion: 1.0.0\ndescription: demo package for tink\n' > $(BUILD_DIR)/pkg-meta.txt
 	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META

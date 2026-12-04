@@ -4,12 +4,12 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.15.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Текущий релиз — 0.16.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4,
 `fork`/`exec`/`waitpid`) и 9 (`tink`) готовы; pipes и shell-конвейеры готовы; из вехи 3 готовы физический
 аллокатор, HHDM, map/unmap, W^X, `kmalloc`/`kfree`, guard pages и stack
 canary; из вехи 7 готовы минимальная libc, user-space shell `/BIN/SH`,
-`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — COW-fork, APIC/SMP, своя ФС, installer и GUI.
+`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — `poll`/`select`, APIC/SMP, своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 

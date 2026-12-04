@@ -8,6 +8,7 @@
 #include "keyboard.h"
 #include "panic.h"
 #include "scheduler.h"
+#include "vmm.h"
 #include "string.h"
 #include "timer.h"
 
@@ -159,6 +160,15 @@ static void dump_exception(const struct interrupt_frame *frame) {
 }
 
 struct interrupt_frame *interrupt_dispatch(struct interrupt_frame *frame) {
+    if (frame->vector == 14) {
+        if ((frame->error & 0x2) != 0
+         && vmm_handle_cow_fault(scheduler_current(), read_cr2())) {
+            return frame;
+        }
+        dump_exception(frame);
+        return frame;
+    }
+
     if (frame->vector < 32) {
         dump_exception(frame);
         return frame;

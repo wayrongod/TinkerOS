@@ -77,6 +77,8 @@ void process_close_files(struct process *process);
 bool process_copy_files(const struct process *source,
                         struct process *destination);
 void process_release_image(struct process *process);
+void process_replace_page(struct process *process, uint64_t old_physical,
+                          uint64_t new_physical);
 void process_reap(struct process *process);
 
 #endif

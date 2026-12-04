@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.16.0] - 2026-12-05
+
+### Added
+
+- Copy-on-write `fork`. `vmm_clone_user_pml4_cow` shares user pages read-only
+  with a software `PTE_COW` bit in both parent and child instead of eagerly
+  copying; `process->pages` for the child records shared frames.
+- Physical-page reference counting in `pmm`: `pmm_ref_page`, `pmm_refcount`,
+  `pmm_free_page` decrements shared refs and only frees at zero; allocated
+  pages start at refcount 1. `process_replace_page` updates `process->pages`
+  when COW splits a frame.
+- `vmm_handle_cow_fault` on page-fault (vector 14, write bit): copies a shared
+  frame when `pmm_refcount > 1`, remaps, otherwise just clears `PTE_COW`/sets
+  `PTE_WRITE`, `invlpg`; `vmm_tlb_flush` full reload after cloning; parent
+  shell pages marked read-only before child runs. `SYS_FORK` uses COW.
+  `exec` still rebuilds a fresh address space; `fork`+`exec` no longer pays
+  for a full page copy.
+- `/BIN/COWTEST`: verifies child-private writes, parent isolation across
+  4 KiB pages, `waitpid`, and that the parent can write afterwards.
+- `exec`, pipes, signals and `waitpid` compose with COW.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added
@@ -351,7 +372,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/wayrongod/TinkerOS/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/wayrongod/TinkerOS/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...v0.13.0

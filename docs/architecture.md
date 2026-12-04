@@ -236,9 +236,12 @@ CPU в ring 3, а `user/crt0.S` читает `argc`/`argv`, вызывает
 `main(argc, argv)` и завершает процесс с кодом возврата. SMAP отключается
 в `syscall_init()`, чтобы ядро могло читать user-буферы.
 
-`SYS_FORK` копирует user PML4 через `vmm_clone_user_pml4()`: каждая
-user-страница получает новую физическую копию, intermediate page tables
-пересоздаются, kernel half остаётся общей. Child получает свой kernel
+`SYS_FORK` делает COW-fork через `vmm_clone_user_pml4_cow()`: intermediate
+tables пересоздаются, kernel half остаётся общей, а user-страницы
+шарятся read-only с software-битом `PTE_COW`; `pmm` ведёт счётчик ссылок
+на физическую страницу. Первая запись в page-fault `vmm_handle_cow_fault`
+копирует страницу (если ссылок > 1), `process_replace_page`,
+`invlpg`, `vmm_tlb_flush`. Child получает свой kernel
 stack, копию таблицы открытых файлов и синтетический frame с `rax = 0`;
 parent видит pid child. `SYS_EXEC` собирает новый ELF в staging address
 space, поэтому при ошибке старый образ не разрушается. При успехе
@@ -354,8 +357,8 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
 - Файлы пишутся через буфер процесса; общего page cache, mmap и
   конкурентного доступа нескольких процессов к одному файлу пока нет.
-- `fork` копирует все user-страницы целиком, без COW; `exec` временно
-  держит staging address space и новый kernel stack.
+- COW-fork: `fork` шарит read-only `PTE_COW`-страницы с per-page refcount,
+  копия по первой записи; нет write-sharing; `exec` пересобирает образ.
 - Нет `sigprocmask`/`sigsuspend`, `sigaction`-структур, `SIGALRM`, `SIGSTOP`
   stopping, `SIGPIPE`, проверок прав в `kill`. Pipes анонимные и без `O_NONBLOCK`; нет именованных
   pipes (FIFO) и `poll`/`select`.
@@ -366,6 +369,6 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: COW-fork, `poll`/`select`, отдельные
+Следующий шаг: `poll`/`select`, `poll`/`select`, отдельные
 coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.

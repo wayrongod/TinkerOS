@@ -441,13 +441,14 @@ static int fork_process(struct process *parent) {
     }
 
     size_t page_count = 0;
-    if (!vmm_clone_user_pml4(parent->pml4, child->pml4, child->pages,
+    if (!vmm_clone_user_pml4_cow(parent->pml4, child->pml4, child->pages,
                              &page_count, PROCESS_MAX_PAGES)) {
         child->page_count = page_count;
         discard_process(child);
         return -1;
     }
     child->page_count = page_count;
+    vmm_tlb_flush();
 
     void *kernel_stack = kmalloc((size_t)PROCESS_KERNEL_STACK_SIZE);
     if (kernel_stack == NULL) {

@@ -6,6 +6,7 @@
 #include "console.h"
 #include "panic.h"
 #include "pmm.h"
+#include "process.h"
 #include "tinkeros/boot_info.h"
 #include "vmm.h"
 
@@ -14,7 +15,9 @@
 #define PTE_USER    (1ULL << 2)
 #define PTE_HUGE    (1ULL << 7)
 #define PTE_NX      (1ULL << 63)
+#define PTE_COW     (1ULL << 9)
 #define PTE_ADDR_MASK 0x000ffffffffff000ULL
+#define PTE_FLAGS_MASK (0xFFFULL | PTE_NX)
 
 static uint64_t hhdm_offset;
 static uint64_t cr3_physical;
@@ -233,6 +236,127 @@ bool vmm_clone_user_pml4(uint64_t source_pml4, uint64_t destination_pml4,
     *page_count = 0;
     return clone_user_table(source_pml4, destination_pml4, 0, pages,
                             page_count, max_pages);
+}
+
+
+static bool clone_user_table_cow(uint64_t source_physical,
+                                 uint64_t destination_physical, size_t level,
+                                 uint64_t *pages, size_t *page_count,
+                                 size_t max_pages) {
+    uint64_t *source = table_at(source_physical);
+    uint64_t *destination = table_at(destination_physical);
+
+    size_t limit = level == 0 ? 256 : 512;
+    for (size_t i = 0; i < limit; i++) {
+        uint64_t entry = source[i];
+        if ((entry & PTE_PRESENT) == 0) {
+            continue;
+        }
+
+        if (level < 3) {
+            if (entry & PTE_HUGE) {
+                return false;
+            }
+            uint64_t table_physical = pmm_alloc_page();
+            if (table_physical == 0) {
+                return false;
+            }
+            uint64_t *table = table_at(table_physical);
+            memset(table, 0, PMM_PAGE_SIZE);
+            destination[i] = (entry & PTE_FLAGS_MASK) | table_physical;
+            if (!clone_user_table_cow(entry & PTE_ADDR_MASK, table_physical,
+                                      level + 1, pages, page_count,
+                                      max_pages)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (*page_count >= max_pages) {
+            return false;
+        }
+        uint64_t page_physical = entry & PTE_ADDR_MASK;
+        uint64_t flags = (entry & PTE_FLAGS_MASK) & ~PTE_WRITE;
+        flags |= PTE_COW;
+        source[i] = (entry & PTE_ADDR_MASK) | flags | PTE_PRESENT;
+        destination[i] = page_physical | flags | PTE_PRESENT;
+        pmm_ref_page(page_physical);
+        pages[(*page_count)++] = page_physical;
+    }
+    return true;
+}
+
+bool vmm_clone_user_pml4_cow(uint64_t source_pml4, uint64_t destination_pml4,
+                             uint64_t *pages, size_t *page_count,
+                             size_t max_pages) {
+    if (source_pml4 == 0 || destination_pml4 == 0 || pages == NULL
+     || page_count == NULL) {
+        return false;
+    }
+    *page_count = 0;
+    return clone_user_table_cow(source_pml4, destination_pml4, 0, pages,
+                                page_count, max_pages);
+}
+
+bool vmm_handle_cow_fault(struct process *process, uint64_t virtual_address) {
+    if (process == NULL || process->pml4 == 0) {
+        return false;
+    }
+    uint64_t cr3;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+    uint64_t *pml4 = table_at(cr3 & PTE_ADDR_MASK);
+
+    uint64_t va = virtual_address & ~(PMM_PAGE_SIZE - 1);
+    uint64_t i4 = (va >> 39) & 0x1ff;
+    uint64_t i3 = (va >> 30) & 0x1ff;
+    uint64_t i2 = (va >> 21) & 0x1ff;
+    uint64_t i1 = (va >> 12) & 0x1ff;
+    if (i4 >= 256) {
+        return false;
+    }
+    if ((pml4[i4] & PTE_PRESENT) == 0) {
+        return false;
+    }
+    uint64_t *pdpt = table_at(pml4[i4] & PTE_ADDR_MASK);
+    if ((pdpt[i3] & PTE_PRESENT) == 0 || (pdpt[i3] & PTE_HUGE)) {
+        return false;
+    }
+    uint64_t *pd = table_at(pdpt[i3] & PTE_ADDR_MASK);
+    if ((pd[i2] & PTE_PRESENT) == 0 || (pd[i2] & PTE_HUGE)) {
+        return false;
+    }
+    uint64_t *pt = table_at(pd[i2] & PTE_ADDR_MASK);
+    uint64_t *pte = &pt[i1];
+    uint64_t entry = *pte;
+    if ((entry & PTE_PRESENT) == 0 || (entry & PTE_COW) == 0) {
+        return false;
+    }
+
+    uint64_t old_physical = entry & PTE_ADDR_MASK;
+    uint64_t flags = (entry & PTE_FLAGS_MASK & ~PTE_COW) | PTE_WRITE
+                   | PTE_PRESENT;
+
+    if (pmm_refcount(old_physical) > 1) {
+        uint64_t new_physical = pmm_alloc_page();
+        if (new_physical == 0) {
+            return false;
+        }
+        memcpy(table_at(new_physical), table_at(old_physical), PMM_PAGE_SIZE);
+        pmm_free_page(old_physical);
+        *pte = new_physical | flags;
+        process_replace_page(process, old_physical, new_physical);
+    } else {
+        *pte = old_physical | flags;
+    }
+
+    __asm__ volatile("invlpg (%0)" :: "r"(va) : "memory");
+    return true;
+}
+
+void vmm_tlb_flush(void) {
+    uint64_t current;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(current));
+    __asm__ volatile("mov %0, %%cr3" :: "r"(current) : "memory");
 }
 
 void vmm_switch_address_space(uint64_t pml4_physical) {
