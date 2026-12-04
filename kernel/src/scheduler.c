@@ -62,30 +62,38 @@ static void wake_waiters(struct process *finished) {
         if (process == NULL || process->state != PROCESS_WAITING) {
             continue;
         }
-        if (process->wait_pid == finished->pid) {
+        if (process->wait_pid == finished->pid
+         || (process->wait_pid == -1
+             && process->pid == finished->parent_pid)) {
             process->state = PROCESS_READY;
             process->wait_pid = 0;
         }
     }
 }
 
+static void reparent_children(struct process *parent) {
+    for (size_t i = 0; i < PROCESS_MAX; i++) {
+        struct process *process = process_at(i);
+        if (process == NULL || process == parent
+         || process->state == PROCESS_FREE
+         || process->parent_pid != parent->pid) {
+            continue;
+        }
+        if (process->state == PROCESS_EXITED) {
+            process_reap(process);
+        } else {
+            process->parent_pid = 0;
+        }
+    }
+}
+
 static void release_resources(struct process *process) {
-    if (process == NULL || process->pml4 == 0) {
+    if (process == NULL || process == process_at(0)) {
         return;
     }
 
     process_close_files(process);
-
-    for (size_t i = 0; i < process->page_count; i++) {
-        if (process->pages[i] != 0) {
-            pmm_free_page(process->pages[i]);
-        }
-    }
-
-    uint64_t kernel_pml4 = process_at(0)->pml4;
-    if (process->pml4 != kernel_pml4) {
-        vmm_destroy_user_pml4(process->pml4);
-    }
+    process_release_image(process);
 }
 
 void scheduler_init(uint64_t boot_stack_top) {
@@ -129,6 +137,11 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         return frame;
     }
 
+    if (syscall_deferred_stack_free != 0) {
+        kfree((void *)(uintptr_t)syscall_deferred_stack_free);
+        syscall_deferred_stack_free = 0;
+    }
+
     current->frame = frame;
 
     bool exiting = exit_requested != 0;
@@ -141,22 +154,12 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         current->state = PROCESS_READY;
     }
 
-    uint64_t old_pml4 = 0;
-    uint64_t old_stack_base = 0;
-    size_t old_page_count = 0;
-    uint64_t old_pages[PROCESS_MAX_PAGES];
-    bool cleanup = false;
-
+    struct process *dead = NULL;
     if (exiting) {
-        old_pml4 = current->pml4;
-        old_stack_base = current->kernel_stack_base;
-        old_page_count = current->page_count;
-        for (size_t i = 0; i < old_page_count; i++) {
-            old_pages[i] = current->pages[i];
-        }
         current->state = PROCESS_EXITED;
+        reparent_children(current);
         wake_waiters(current);
-        cleanup = true;
+        dead = current;
     }
 
     struct process *next = find_next_ready();
@@ -165,7 +168,10 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
             next = current;
         } else {
             next = process_at(0);
-            if (next != NULL && next->state != PROCESS_EXITED) {
+            if (next != NULL && next->state == PROCESS_EXITED) {
+                next = NULL;
+            }
+            if (next != NULL) {
                 next->state = PROCESS_READY;
             }
         }
@@ -186,16 +192,14 @@ struct interrupt_frame *scheduler_schedule(struct interrupt_frame *frame) {
         syscall_kernel_rsp = next->kernel_stack_top;
     }
 
-    if (cleanup) {
-        struct process *dead = current;
-        for (size_t i = 0; i < old_page_count; i++) {
-            dead->pages[i] = old_pages[i];
-        }
-        dead->page_count = old_page_count;
-        dead->pml4 = old_pml4;
-        dead->kernel_stack_base = old_stack_base;
+    if (dead != NULL) {
+        uint64_t dead_stack = dead->kernel_stack_base;
         release_resources(dead);
-        process_release(dead);
+        if (dead->parent_pid == 0) {
+            process_reap(dead);
+        } else {
+            dead->kernel_stack_base = dead_stack;
+        }
     }
 
     if (next->frame == NULL) {

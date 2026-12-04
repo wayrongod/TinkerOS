@@ -202,7 +202,8 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 Общий ABI вынесен в `include/tinkeros/syscall.h`. Диспетчер поддерживает
 `SYS_WRITE`, `SYS_READ`, `SYS_OPEN`, `SYS_CLOSE`, `SYS_LSEEK`,
 `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
-`SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR` и `SYS_EXIT`.
+`SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR`, `SYS_FORK`,
+`SYS_EXEC`, `SYS_WAITPID`, `SYS_GETPPID` и `SYS_EXIT`.
 `SYS_READ` с fd 0 читает клавиатуру или serial, `SYS_OPEN` загружает файл
 через VFS и кладёт его в per-process таблицу открытых файлов. Для записи
 `SYS_OPEN` принимает `TINKER_OPEN_WRITE`, `TINKER_OPEN_CREATE`,
@@ -220,15 +221,34 @@ CPU в ring 3, а `user/crt0.S` читает `argc`/`argv`, вызывает
 `main(argc, argv)` и завершает процесс с кодом возврата. SMAP отключается
 в `syscall_init()`, чтобы ядро могло читать user-буферы.
 
+`SYS_FORK` копирует user PML4 через `vmm_clone_user_pml4()`: каждая
+user-страница получает новую физическую копию, intermediate page tables
+пересоздаются, kernel half остаётся общей. Child получает свой kernel
+stack, копию таблицы открытых файлов и синтетический frame с `rax = 0`;
+parent видит pid child. `SYS_EXEC` собирает новый ELF в staging address
+space, поэтому при ошибке старый образ не разрушается. При успехе
+процесс получает новый PML4, новый kernel stack и frame на новом стеке,
+после чего `syscall_entry.S` через `iretq` уходит прямо на entry point.
+Старый стек освобождается отложенно, когда процесс уже работает на новом.
+
+`SYS_WAITPID` ищет child по `parent_pid`, при необходимости переводит
+parent в `WAITING` и просыпается по `wake_waiters()`. Вышедший процесс
+становится zombie: user-страницы, PML4 и файлы освобождаются сразу, а
+kernel stack и запись в таблице процессов — только после `waitpid`,
+который копирует `exit_code`. `TINKER_WAIT_NOHANG` возвращает 0, если
+child ещё работает. Процессы с `parent_pid == 0` (запущенные из kernel
+shell) освобождаются автоматически.
+
 Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
-чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH` и
-`/BIN/CORE`. User shell оставляет себе `help`, `run`, `runbg` и `exit`, а
-остальные команды запускает как дочерний `/BIN/CORE` через `spawn` с
-`argv[0]`, равным имени команды. `/BIN/CORE` — multi-call coreutils:
-`ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `write`, `append`,
-`echo`, `ps`, `pid`, `clear`; его можно вызвать и напрямую:
-`run /bin/core COMMAND ARGS`. Из kernel shell user space стартует командой
-`user` (синоним `sh`).
+чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH`,
+`/BIN/CORE` и `/BIN/FORKTEST`. User shell оставляет себе `help`, `run`,
+`runbg`, `wait` и `exit`, а остальные команды запускает дочерним
+процессом через `fork`, `exec` и `waitpid` с `argv[0]`, равным имени
+команды. `/BIN/CORE` — multi-call coreutils: `ls`, `cat`, `cp`, `mv`,
+`rm`, `mkdir`, `touch`, `write`, `append`, `echo`, `ps`, `pid`, `ppid`,
+`clear`; его можно вызвать и напрямую: `run /bin/core COMMAND ARGS`.
+`/BIN/FORKTEST` проверяет `fork`, `waitpid` и код возврата 42. Из kernel
+shell user space стартует командой `user` (синоним `sh`).
 
 ## Процессы и планировщик
 
@@ -242,11 +262,14 @@ CPU в ring 3, а `user/crt0.S` читает `argc`/`argv`, вызывает
 `int $0xff` (вектор 255). Текущий frame сохраняется, выбирается следующий
 `READY`-процесс по кругу, переключаются CR3, TSS.RSP0 и `syscall_kernel_rsp`.
 При `SYS_EXIT` процесс помечается `EXITED`, просыпаются ожидающие его
-процессы, закрываются файлы, освобождаются user-страницы и PML4. `ps`
-печатает pid, состояние и физический адрес CR3. Таблица открытых файлов
-живёт в `struct process` (до 8 fd начиная с 3). При `close` и при выходе
-процесса грязные буферы сбрасываются на FAT32 через `vfs_write()`, после
-чего память файла освобождается.
+процессы, закрываются файлы, освобождаются user-страницы и PML4; kernel
+stack и запись в таблице остаются до `waitpid` или автоматического
+reap для `parent_pid == 0`. `ps` печатает pid, состояние и физический
+адрес CR3. Если таблица процессов заполнена, `process_alloc()` забирает
+самый старый zombie. Таблица открытых файлов живёт в `struct process`
+(до 8 fd начиная с 3), при `fork` она копируется. При `close` и при
+выходе процесса грязные буферы сбрасываются на FAT32 через
+`vfs_write()`, после чего память файла освобождается.
 
 ## Консоль, serial и ввод
 
@@ -279,9 +302,9 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - `pmm.c` — bitmap-аллокатор физических страниц.
 - `shell.c` — kernel shell: команды, ввод, запуск user space.
 - `syscall.c` / `syscall_entry.S` — MSR, SYSCALL-стаб и диспетчер.
-- `elf.c` — ELF64-загрузчик и создание процессов из файла.
-- `scheduler.c` — round-robin, переключение CR3/стека, выход процессов.
-- `process.c` — таблица процессов, страницы и открытые файлы.
+- `elf.c` — ELF64-загрузчик, spawn и exec со staging-образом.
+- `scheduler.c` — round-robin, переключение CR3/стека, zombie и reap.
+- `process.c` — таблица процессов, страницы, файлы и копирование при fork.
 - `vfs.c` / `fat32.c` — VFS и FAT32 read/write.
 - `pmm.c` / `vmm.c` / `heap.c` — физическая и виртуальная память, куча.
 - `ata.c` — ATA PIO.
@@ -308,8 +331,9 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
 - Файлы пишутся через буфер процесса; общего page cache, mmap и
   конкурентного доступа нескольких процессов к одному файлу пока нет.
-- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF с
-  готовым `argv`.
+- `fork` копирует все user-страницы целиком, без COW; `exec` временно
+  держит staging address space и новый kernel stack.
+- Нет сигналов и pipe.
 - Coreutils собраны одним multi-call бинарником, а не набором файлов.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
 - PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
@@ -317,5 +341,5 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: `fork`/`exec`, signals/pipes, отдельные coreutils-бинарники,
+Следующий шаг: signals/pipes, COW-fork, отдельные coreutils-бинарники,
 затем своя ФС, installer, APIC/SMP и framebuffer GUI.

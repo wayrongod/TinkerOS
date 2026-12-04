@@ -18,6 +18,12 @@
 #define SYS_CREATE 13
 #define SYS_REMOVE 14
 #define SYS_CLEAR 15
+#define SYS_FORK 16
+#define SYS_EXEC 17
+#define SYS_WAITPID 18
+#define SYS_GETPPID 19
+
+#define TINKER_WAIT_NOHANG 1
 
 #define TINKER_OPEN_READ 0
 #define TINKER_OPEN_WRITE 1

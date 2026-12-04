@@ -1,5 +1,15 @@
 .global syscall_entry
 syscall_entry:
+    movq %rsp, syscall_user_rsp(%rip)
+    movq %rcx, syscall_user_rip(%rip)
+    movq %r11, syscall_user_rflags(%rip)
+    movq %rbx, syscall_user_rbx(%rip)
+    movq %rbp, syscall_user_rbp(%rip)
+    movq %r12, syscall_user_r12(%rip)
+    movq %r13, syscall_user_r13(%rip)
+    movq %r14, syscall_user_r14(%rip)
+    movq %r15, syscall_user_r15(%rip)
+
     pushq %r10
     movq %rsp, %r10
     movq syscall_kernel_rsp(%rip), %rsp
@@ -25,6 +35,9 @@ syscall_entry:
 
     call syscall_dispatch
 
+    cmpq $0, syscall_switch_frame(%rip)
+    jne .Lframe_switch
+
     cmpq $0, syscall_exit_requested(%rip)
     jne .Lexit
 
@@ -39,6 +52,27 @@ syscall_entry:
     popq %r10
     leaq 8(%r10), %rsp
     sysretq
+
+.Lframe_switch:
+    movq syscall_switch_frame(%rip), %rsp
+    movq $0, syscall_switch_frame(%rip)
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %r11
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rbp
+    popq %rdi
+    popq %rsi
+    popq %rdx
+    popq %rcx
+    popq %rbx
+    popq %rax
+    addq $16, %rsp
+    iretq
 
 .Lexit:
     int $0xff

@@ -9,6 +9,7 @@ struct interrupt_frame;
 
 #define PROCESS_MAX 16
 #define PROCESS_NAME_LEN 32
+#define PROCESS_KERNEL_STACK_SIZE 16384ULL
 #define PROCESS_MAX_PAGES 128
 #define PROCESS_MAX_FILES 8
 #define PROCESS_FILE_PATH_LEN 128
@@ -40,6 +41,7 @@ struct process {
     uint64_t kernel_stack_base;
     uint64_t kernel_stack_top;
     struct interrupt_frame *frame;
+    int parent_pid;
     int wait_pid;
     uint64_t exit_code;
     uint64_t pages[PROCESS_MAX_PAGES];
@@ -56,5 +58,9 @@ size_t process_index(const struct process *process);
 void process_set_name(struct process *process, const char *name);
 bool process_add_page(struct process *process, uint64_t physical);
 void process_close_files(struct process *process);
+bool process_copy_files(const struct process *source,
+                        struct process *destination);
+void process_release_image(struct process *process);
+void process_reap(struct process *process);
 
 #endif

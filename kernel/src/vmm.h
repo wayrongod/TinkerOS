@@ -2,6 +2,7 @@
 #define TINKEROS_VMM_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "tinkeros/boot_info.h"
@@ -24,7 +25,11 @@ bool vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
 
 void vmm_set_heap_range(uint64_t base, uint64_t end);
 uint64_t vmm_create_user_pml4(void);
+bool vmm_clone_user_pml4(uint64_t source_pml4, uint64_t destination_pml4,
+                         uint64_t *pages, size_t *page_count,
+                         size_t max_pages);
 void vmm_destroy_user_pml4(uint64_t pml4_physical);
+void vmm_switch_address_space(uint64_t pml4_physical);
 void vmm_map_current_stack(uint64_t pml4_physical);
 uint64_t vmm_heap_base(void);
 uint64_t vmm_heap_end(void);

@@ -18,7 +18,6 @@
 #define ELF_MAGIC 0x464C457F
 #define PT_LOAD 1
 #define PF_X 1
-#define KERNEL_STACK_SIZE 16384ULL
 #define USER_STACK_VA 0x0000000000500000ULL
 #define USER_ARG_MAX 16
 
@@ -71,16 +70,9 @@ static void destroy_process(struct process *process) {
         return;
     }
 
-    for (size_t i = 0; i < process->page_count; i++) {
-        if (process->pages[i] != 0) {
-            pmm_free_page(process->pages[i]);
-        }
-    }
+    process_release_image(process);
     if (process->kernel_stack_base != 0) {
         kfree((void *)(uintptr_t)process->kernel_stack_base);
-    }
-    if (process->pml4 != 0) {
-        vmm_destroy_user_pml4(process->pml4);
     }
     process_release(process);
 }
@@ -147,6 +139,107 @@ static bool build_user_stack(uint8_t *page, uint64_t *stack_top,
     return true;
 }
 
+static int map_image(struct process *process, const void *data, uint64_t size,
+                     const char *path, const char *const *argv,
+                     uint64_t *entry_out, uint64_t *stack_out) {
+    if (size < sizeof(Elf64_Ehdr)) {
+        kprintf("run: file too small\n");
+        return -1;
+    }
+
+    Elf64_Ehdr *ehdr = (Elf64_Ehdr *)(uintptr_t)data;
+    if (*(uint32_t *)ehdr->e_ident != ELF_MAGIC) {
+        kprintf("run: not an ELF file\n");
+        return -1;
+    }
+    if (ehdr->e_machine != 62) {
+        kprintf("run: not x86_64\n");
+        return -1;
+    }
+    if (ehdr->e_type != 2 && ehdr->e_type != 3) {
+        kprintf("run: not an executable (type %u)\n", ehdr->e_type);
+        return -1;
+    }
+
+    uint8_t *stack_page = NULL;
+    uint64_t stack_flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER
+                         | VMM_FLAG_NX;
+    if (!map_process_page(process, USER_STACK_VA, stack_flags, &stack_page)) {
+        kprintf("run: cannot map user stack\n");
+        return -1;
+    }
+
+    uint64_t user_stack_top = 0;
+    if (!build_user_stack(stack_page, &user_stack_top, argv)) {
+        kprintf("run: arguments do not fit\n");
+        return -1;
+    }
+
+    for (uint16_t i = 0; i < ehdr->e_phnum; i++) {
+        Elf64_Phdr *phdr = (Elf64_Phdr *)((uint8_t *)(uintptr_t)data
+                                          + ehdr->e_phoff
+                                          + (size_t)i * ehdr->e_phentsize);
+        if (phdr->p_type != PT_LOAD) {
+            continue;
+        }
+
+        uint64_t va_start = align_down_u64(phdr->p_vaddr, PMM_PAGE_SIZE);
+        uint64_t va_end = align_up_u64(phdr->p_vaddr + phdr->p_memsz,
+                                       PMM_PAGE_SIZE);
+        uint64_t flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER;
+        if ((phdr->p_flags & PF_X) == 0) {
+            flags |= VMM_FLAG_NX;
+        }
+
+        for (uint64_t va = va_start; va < va_end; va += PMM_PAGE_SIZE) {
+            uint8_t *page = NULL;
+            if (!map_process_page(process, va, flags, &page)) {
+                kprintf("run: cannot map segment\n");
+                return -1;
+            }
+
+            uint64_t page_end = va + PMM_PAGE_SIZE;
+            uint64_t file_begin = max_u64(va, phdr->p_vaddr);
+            uint64_t file_end = min_u64(page_end,
+                                        phdr->p_vaddr + phdr->p_filesz);
+            if (file_end > file_begin) {
+                uint64_t count = file_end - file_begin;
+                uint64_t source = phdr->p_offset + (file_begin - phdr->p_vaddr);
+                memcpy(page + (file_begin - va),
+                       (uint8_t *)(uintptr_t)data + source, (size_t)count);
+            }
+
+            uint64_t zero_begin = max_u64(va,
+                                          phdr->p_vaddr + phdr->p_filesz);
+            uint64_t zero_end = min_u64(page_end,
+                                        phdr->p_vaddr + phdr->p_memsz);
+            if (zero_end > zero_begin) {
+                memset(page + (zero_begin - va), 0,
+                       (size_t)(zero_end - zero_begin));
+            }
+        }
+    }
+
+    process_set_name(process, path);
+    *entry_out = ehdr->e_entry;
+    *stack_out = user_stack_top;
+    return 0;
+}
+
+static struct interrupt_frame *build_frame(struct process *process,
+                                           uint64_t entry, uint64_t stack_top) {
+    struct interrupt_frame *frame = (struct interrupt_frame *)
+        (process->kernel_stack_top - sizeof(struct interrupt_frame));
+    memset(frame, 0, sizeof(*frame));
+    frame->rip = entry;
+    frame->cs = GDT_USER_CODE_RPL3;
+    frame->rflags = 0x202;
+    frame->rsp = stack_top;
+    frame->ss = GDT_USER_DATA_RPL3;
+    process->frame = frame;
+    return frame;
+}
+
 int elf_spawn(const char *path, const char *const *argv, int wait) {
     if (path == NULL) {
         kprintf("run: usage: run PATH\n");
@@ -167,37 +260,15 @@ int elf_spawn(const char *path, const char *const *argv, int wait) {
         argv = default_argv;
     }
 
-    if (size < sizeof(Elf64_Ehdr)) {
-        kprintf("run: file too small\n");
-        kfree(data);
-        return -1;
-    }
-
-    Elf64_Ehdr *ehdr = (Elf64_Ehdr *)data;
-    if (*(uint32_t *)ehdr->e_ident != ELF_MAGIC) {
-        kprintf("run: not an ELF file\n");
-        kfree(data);
-        return -1;
-    }
-    if (ehdr->e_machine != 62) {
-        kprintf("run: not x86_64\n");
-        kfree(data);
-        return -1;
-    }
-    if (ehdr->e_type != 2 && ehdr->e_type != 3) {
-        kprintf("run: not an executable (type %u)\n", ehdr->e_type);
-        kfree(data);
-        return -1;
-    }
-
     struct process *process = process_alloc();
     if (process == NULL) {
         kprintf("run: too many processes\n");
         kfree(data);
         return -1;
     }
-    process_set_name(process, path);
     process->state = PROCESS_WAITING;
+    process->parent_pid = scheduler_current() != NULL
+                        ? scheduler_current()->pid : 0;
 
     process->pml4 = vmm_create_user_pml4();
     if (process->pml4 == 0) {
@@ -207,7 +278,7 @@ int elf_spawn(const char *path, const char *const *argv, int wait) {
         return -1;
     }
 
-    void *kstack = kmalloc((size_t)KERNEL_STACK_SIZE);
+    void *kstack = kmalloc((size_t)PROCESS_KERNEL_STACK_SIZE);
     if (kstack == NULL) {
         kprintf("run: out of memory\n");
         kfree(data);
@@ -215,78 +286,20 @@ int elf_spawn(const char *path, const char *const *argv, int wait) {
         return -1;
     }
     process->kernel_stack_base = (uint64_t)(uintptr_t)kstack;
-    process->kernel_stack_top = process->kernel_stack_base + KERNEL_STACK_SIZE;
+    process->kernel_stack_top = process->kernel_stack_base
+                              + PROCESS_KERNEL_STACK_SIZE;
 
-    uint8_t *stack_page = NULL;
-    uint64_t stack_flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER | VMM_FLAG_NX;
-    if (!map_process_page(process, USER_STACK_VA, stack_flags, &stack_page)) {
-        kprintf("run: cannot map user stack\n");
-        kfree(data);
-        destroy_process(process);
-        return -1;
-    }
+    uint64_t entry = 0;
     uint64_t user_stack_top = 0;
-    if (!build_user_stack(stack_page, &user_stack_top, argv)) {
-        kprintf("run: arguments do not fit\n");
+    if (map_image(process, data, size, path, argv,
+                  &entry, &user_stack_top) < 0) {
         kfree(data);
         destroy_process(process);
         return -1;
-    }
-
-    uint64_t entry = ehdr->e_entry;
-    for (uint16_t i = 0; i < ehdr->e_phnum; i++) {
-        Elf64_Phdr *phdr = (Elf64_Phdr *)((uint8_t *)data + ehdr->e_phoff
-                                          + (size_t)i * ehdr->e_phentsize);
-        if (phdr->p_type != PT_LOAD) {
-            continue;
-        }
-
-        uint64_t va_start = align_down_u64(phdr->p_vaddr, PMM_PAGE_SIZE);
-        uint64_t va_end = align_up_u64(phdr->p_vaddr + phdr->p_memsz, PMM_PAGE_SIZE);
-        uint64_t flags = VMM_FLAG_READ | VMM_FLAG_WRITE | VMM_FLAG_USER;
-        if ((phdr->p_flags & PF_X) == 0) {
-            flags |= VMM_FLAG_NX;
-        }
-
-        for (uint64_t va = va_start; va < va_end; va += PMM_PAGE_SIZE) {
-            uint8_t *page = NULL;
-            if (!map_process_page(process, va, flags, &page)) {
-                kprintf("run: cannot map segment\n");
-                kfree(data);
-                destroy_process(process);
-                return -1;
-            }
-
-            uint64_t page_end = va + PMM_PAGE_SIZE;
-            uint64_t file_begin = max_u64(va, phdr->p_vaddr);
-            uint64_t file_end = min_u64(page_end, phdr->p_vaddr + phdr->p_filesz);
-            if (file_end > file_begin) {
-                uint64_t count = file_end - file_begin;
-                uint64_t source = phdr->p_offset + (file_begin - phdr->p_vaddr);
-                memcpy(page + (file_begin - va), (uint8_t *)data + source,
-                       (size_t)count);
-            }
-
-            uint64_t zero_begin = max_u64(va, phdr->p_vaddr + phdr->p_filesz);
-            uint64_t zero_end = min_u64(page_end, phdr->p_vaddr + phdr->p_memsz);
-            if (zero_end > zero_begin) {
-                memset(page + (zero_begin - va), 0,
-                       (size_t)(zero_end - zero_begin));
-            }
-        }
     }
 
     kfree(data);
-
-    struct interrupt_frame *frame = (struct interrupt_frame *)
-        (process->kernel_stack_top - sizeof(struct interrupt_frame));
-    memset(frame, 0, sizeof(*frame));
-    frame->rip = entry;
-    frame->cs = GDT_USER_CODE_RPL3;
-    frame->rflags = 0x202;
-    frame->rsp = user_stack_top;
-    frame->ss = GDT_USER_DATA_RPL3;
-    process->frame = frame;
+    build_frame(process, entry, user_stack_top);
 
     int pid = process->pid;
     if (wait) {
@@ -294,7 +307,87 @@ int elf_spawn(const char *path, const char *const *argv, int wait) {
     }
     process->state = PROCESS_READY;
     scheduler_yield();
+
+    if (wait) {
+        struct process *child = process_by_pid(pid);
+        if (child != NULL && child->state == PROCESS_EXITED) {
+            process_reap(child);
+        }
+    }
     return pid;
+}
+
+int elf_exec(struct process *process, const char *path,
+             const char *const *argv) {
+    if (process == NULL || path == NULL) {
+        return -1;
+    }
+
+    void *data = NULL;
+    uint64_t size = 0;
+    if (!vfs_read_file(path, &data, &size)) {
+        kprintf("exec: cannot read %s\n", path);
+        return -1;
+    }
+
+    const char *default_argv[2];
+    if (argv == NULL) {
+        default_argv[0] = path;
+        default_argv[1] = NULL;
+        argv = default_argv;
+    }
+
+    struct process staging;
+    memset(&staging, 0, sizeof(staging));
+    staging.pml4 = vmm_create_user_pml4();
+    if (staging.pml4 == 0) {
+        kprintf("exec: cannot create page table\n");
+        kfree(data);
+        return -1;
+    }
+
+    uint64_t entry = 0;
+    uint64_t user_stack_top = 0;
+    if (map_image(&staging, data, size, path, argv,
+                  &entry, &user_stack_top) < 0) {
+        kfree(data);
+        process_release_image(&staging);
+        return -1;
+    }
+    kfree(data);
+
+    void *new_kernel_stack = kmalloc((size_t)PROCESS_KERNEL_STACK_SIZE);
+    if (new_kernel_stack == NULL) {
+        kprintf("exec: out of memory\n");
+        process_release_image(&staging);
+        return -1;
+    }
+
+    struct process old_image;
+    memset(&old_image, 0, sizeof(old_image));
+    old_image.pml4 = process->pml4;
+    old_image.page_count = process->page_count;
+    for (size_t i = 0; i < process->page_count; i++) {
+        old_image.pages[i] = process->pages[i];
+    }
+
+    process->pml4 = staging.pml4;
+    process->page_count = staging.page_count;
+    for (size_t i = 0; i < staging.page_count; i++) {
+        process->pages[i] = staging.pages[i];
+    }
+    process_set_name(process, path);
+
+    vmm_switch_address_space(process->pml4);
+    process_release_image(&old_image);
+
+    process->kernel_stack_base = (uint64_t)(uintptr_t)new_kernel_stack;
+    process->kernel_stack_top = process->kernel_stack_base
+                              + PROCESS_KERNEL_STACK_SIZE;
+
+    build_frame(process, entry, user_stack_top);
+    process->state = PROCESS_RUNNING;
+    return 0;
 }
 
 void elf_run(const char *path) {

@@ -11,7 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - APIC/IOAPIC, SMP, AHCI, RTC and USB.
 - Own filesystem, installer and framebuffer GUI.
-- `fork`/`exec`, signals, pipes and separate coreutils binaries.
+- Signals, pipes, COW fork and separate coreutils binaries.
+
+## [0.13.0] - 2026-12-04
+
+### Added
+
+- `SYS_FORK`: clones the user PML4 and every user page, creates a child
+  kernel stack, copies the open-file table and returns 0 in the child.
+- `SYS_EXEC`: builds the new ELF in a staging address space, swaps the
+  image on success, allocates a fresh kernel stack, switches CR3 and
+  enters the new entry point. Failure leaves the old image intact.
+- `SYS_WAITPID` with an exit status, `TINKER_WAIT_NOHANG`, `SYS_GETPPID`,
+  `parent_pid` tracking and zombie processes. Exited children keep their
+  pid and exit code until reaped; kernel-shell children are reaped
+  automatically.
+- `/BIN/FORKTEST`: demonstrates `fork`, `waitpid` and an exit status of 42.
+- `ppid` coreutils command.
+
+### Changed
+
+- User shell now starts `/BIN/CORE` and external programs with
+  `fork` + `exec` and waits with `waitpid`, instead of `spawn`.
+- `runbg` prints the pid of the started process; background children are
+  reaped before the next prompt.
+- `SYS_EXIT` prints a non-zero status message only for direct kernel-shell
+  children, so forked test processes stay quiet.
+- `process_alloc()` recycles the oldest zombie when the process table is
+  full; `process_release_image()` frees pages and PML4 in one place.
 
 ## [0.12.0] - 2026-12-04
 
@@ -270,7 +297,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...v0.10.0

@@ -37,6 +37,7 @@ USER_CRT0   := $(BUILD_DIR)/user/crt0.o
 USER_HELLO  := $(BUILD_DIR)/user-hello.elf
 USER_SH     := $(BUILD_DIR)/user-sh.elf
 USER_CORE   := $(BUILD_DIR)/user-coreutils.elf
+USER_FORK   := $(BUILD_DIR)/user-forktest.elf
 
 USER_CFLAGS := \
     -std=gnu11 -O2 -g \
@@ -178,7 +179,11 @@ $(USER_CORE): user/coreutils.c user/libc.h $(USER_LIBC) $(USER_CRT0)
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/coreutils.c $(USER_LIBC) $(USER_CRT0)
 
-$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE)
+$(USER_FORK): user/forktest.c user/libc.h $(USER_LIBC) $(USER_CRT0)
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/forktest.c $(USER_LIBC) $(USER_CRT0)
+
+$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK)
 	@command -v parted >/dev/null 2>&1 || { \
 		echo "error: parted not found. Install it with:"; \
 		echo "  sudo apt install parted mtools"; \
@@ -200,6 +205,7 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE)
 	mcopy -i $(IMAGE)@@1M $(USER_HELLO) ::/BIN/hello
 	mcopy -i $(IMAGE)@@1M $(USER_SH) ::/BIN/sh
 	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/core
+	mcopy -i $(IMAGE)@@1M $(USER_FORK) ::/BIN/forktest
 	printf 'name: hello\nversion: 1.0.0\ndescription: demo package for tink\n' > $(BUILD_DIR)/pkg-meta.txt
 	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META

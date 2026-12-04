@@ -13,11 +13,23 @@
 #include "serial.h"
 #include "syscall.h"
 #include "vfs.h"
+#include "vmm.h"
 
 extern void syscall_entry(void);
 
 uint64_t syscall_kernel_rsp;
 uint64_t syscall_exit_requested;
+uint64_t syscall_switch_frame;
+uint64_t syscall_deferred_stack_free;
+uint64_t syscall_user_rsp;
+uint64_t syscall_user_rip;
+uint64_t syscall_user_rflags;
+uint64_t syscall_user_rbx;
+uint64_t syscall_user_rbp;
+uint64_t syscall_user_r12;
+uint64_t syscall_user_r13;
+uint64_t syscall_user_r14;
+uint64_t syscall_user_r15;
 
 static void wrmsr(uint32_t msr, uint64_t value) {
     uint32_t low = (uint32_t)(value & 0xFFFFFFFFULL);
@@ -271,6 +283,126 @@ static int read_process_info(uint64_t index, struct tinker_procinfo *out) {
     return 1;
 }
 
+static void discard_process(struct process *process) {
+    process_release_image(process);
+    process_reap(process);
+}
+
+static int fork_process(struct process *parent) {
+    if (parent == NULL) {
+        return -1;
+    }
+
+    struct process *child = process_alloc();
+    if (child == NULL) {
+        return -1;
+    }
+    child->parent_pid = parent->pid;
+    process_set_name(child, parent->name);
+
+    child->pml4 = vmm_create_user_pml4();
+    if (child->pml4 == 0) {
+        process_reap(child);
+        return -1;
+    }
+
+    size_t page_count = 0;
+    if (!vmm_clone_user_pml4(parent->pml4, child->pml4, child->pages,
+                             &page_count, PROCESS_MAX_PAGES)) {
+        child->page_count = page_count;
+        discard_process(child);
+        return -1;
+    }
+    child->page_count = page_count;
+
+    void *kernel_stack = kmalloc((size_t)PROCESS_KERNEL_STACK_SIZE);
+    if (kernel_stack == NULL) {
+        discard_process(child);
+        return -1;
+    }
+    child->kernel_stack_base = (uint64_t)(uintptr_t)kernel_stack;
+    child->kernel_stack_top = child->kernel_stack_base
+                            + PROCESS_KERNEL_STACK_SIZE;
+
+    if (!process_copy_files(parent, child)) {
+        discard_process(child);
+        return -1;
+    }
+
+    struct interrupt_frame *frame = (struct interrupt_frame *)
+        (child->kernel_stack_top - sizeof(struct interrupt_frame));
+    memset(frame, 0, sizeof(*frame));
+    frame->rip = syscall_user_rip;
+    frame->rsp = syscall_user_rsp;
+    frame->rflags = 0x202;
+    frame->cs = GDT_USER_CODE_RPL3;
+    frame->ss = GDT_USER_DATA_RPL3;
+    frame->rbx = syscall_user_rbx;
+    frame->rbp = syscall_user_rbp;
+    frame->r12 = syscall_user_r12;
+    frame->r13 = syscall_user_r13;
+    frame->r14 = syscall_user_r14;
+    frame->r15 = syscall_user_r15;
+    frame->rax = 0;
+
+    child->frame = frame;
+    child->state = PROCESS_READY;
+    return child->pid;
+}
+
+static int wait_for_child(struct process *parent, int pid, int *status,
+                          int options) {
+    if (parent == NULL) {
+        return -1;
+    }
+
+    for (;;) {
+        struct process *child = NULL;
+        if (pid > 0) {
+            child = process_by_pid(pid);
+            if (child == NULL || child->parent_pid != parent->pid) {
+                return -1;
+            }
+            if (child->state == PROCESS_EXITED) {
+                if (status != NULL) {
+                    *status = (int)child->exit_code;
+                }
+                process_reap(child);
+                return pid;
+            }
+        } else {
+            bool has_child = false;
+            for (size_t i = 0; i < PROCESS_MAX; i++) {
+                struct process *candidate = process_at(i);
+                if (candidate == NULL || candidate->state == PROCESS_FREE
+                 || candidate->parent_pid != parent->pid) {
+                    continue;
+                }
+                has_child = true;
+                if (candidate->state == PROCESS_EXITED) {
+                    if (status != NULL) {
+                        *status = (int)candidate->exit_code;
+                    }
+                    int child_pid = candidate->pid;
+                    process_reap(candidate);
+                    return child_pid;
+                }
+            }
+            if (!has_child) {
+                return -1;
+            }
+        }
+
+        if ((options & TINKER_WAIT_NOHANG) != 0) {
+            return 0;
+        }
+
+        parent->wait_pid = pid;
+        parent->state = PROCESS_WAITING;
+        scheduler_yield();
+    }
+}
+
 void syscall_init(void) {
     uint64_t cr4;
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
@@ -293,6 +425,11 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
                           uint64_t arg3, uint64_t arg4, uint64_t arg5) {
     (void)arg4;
     (void)arg5;
+
+    if (syscall_deferred_stack_free != 0) {
+        kfree((void *)(uintptr_t)syscall_deferred_stack_free);
+        syscall_deferred_stack_free = 0;
+    }
 
     struct process *process = scheduler_current();
 
@@ -352,8 +489,30 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
         case SYS_CLEAR:
             console_clear();
             return 0;
+        case SYS_FORK:
+            return (uint64_t)fork_process(process);
+        case SYS_EXEC: {
+            if (process == NULL) {
+                return (uint64_t)-1;
+            }
+            uint64_t old_stack = process->kernel_stack_base;
+            if (elf_exec(process, (const char *)arg1,
+                         (const char *const *)arg2) < 0) {
+                return (uint64_t)-1;
+            }
+            syscall_deferred_stack_free = old_stack;
+            syscall_kernel_rsp = process->kernel_stack_top;
+            gdt_set_kernel_stack(process->kernel_stack_top);
+            syscall_switch_frame = (uint64_t)(uintptr_t)process->frame;
+            return 0;
+        }
+        case SYS_WAITPID:
+            return (uint64_t)wait_for_child(process, (int)arg1,
+                                            (int *)arg2, (int)arg3);
+        case SYS_GETPPID:
+            return process != NULL ? (uint64_t)process->parent_pid : 0;
         case SYS_EXIT:
-            if (arg1 != 0) {
+            if (arg1 != 0 && process != NULL && process->parent_pid == 0) {
                 kprintf("\n[user exited with code %lu]\n",
                         (unsigned long)arg1);
             }

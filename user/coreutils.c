@@ -327,6 +327,11 @@ int main(int argc, char **argv) {
         putchar('\n');
         return 0;
     }
+    if (strcmp(name, "ppid") == 0) {
+        print_uint((uint64_t)sys_getppid());
+        putchar('\n');
+        return 0;
+    }
     if (strcmp(name, "clear") == 0) {
         return sys_clear() < 0 ? 1 : 0;
     }

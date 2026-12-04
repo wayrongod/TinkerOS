@@ -4,13 +4,13 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.12.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
-6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4) и 9
-(`tink`) готовы; из вехи 3 готовы физический аллокатор, HHDM, map/unmap,
-W^X, `kmalloc`/`kfree`, guard pages и stack canary; из вехи 7 готовы
-минимальная libc, user-space shell `/BIN/SH`, `argc`/`argv`, запись файлов
-и coreutils `/BIN/CORE`. Дальше — `fork`/`exec`, APIC/SMP, своя ФС,
-installer и GUI.
+Текущий релиз — 0.13.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4,
+`fork`/`exec`/`waitpid`) и 9 (`tink`) готовы; из вехи 3 готовы физический
+аллокатор, HHDM, map/unmap, W^X, `kmalloc`/`kfree`, guard pages и stack
+canary; из вехи 7 готовы минимальная libc, user-space shell `/BIN/SH`,
+`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — signals,
+pipes, APIC/SMP, своя ФС, installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -105,24 +105,29 @@ canary и per-process пространства готовы. Осталось: �
       `O_TRUNC`/`O_APPEND`, сброс буфера на FAT32 при `close`)
 - [x] `argc`/`argv`: ядро строит user stack, `crt0.S` вызывает
       `main(argc, argv)`, `SYS_SPAWN` принимает массив аргументов
-- [ ] `fork`, `exec` как системные вызовы (сейчас запуск делает `elf.c`)
+- [x] `SYS_FORK`: копирование user PML4 и страниц, child возвращает 0
+- [x] `SYS_EXEC`: staging-образ, новый PML4 и kernel stack, переход на entry
+- [x] `SYS_WAITPID`, `TINKER_WAIT_NOHANG`, `SYS_GETPPID`, zombie и reap
 - [ ] Сигналы и pipe
 
 **Готово, когда:** две пользовательские программы работают одновременно,
 shell запускает внешние команды. Проверено в QEMU/OVMF: `run /bin/hello`,
 `runbg /bin/work`, `ps`, `wait 1`, возврат в shell после выхода процесса;
-user-space `/BIN/SH` читает файлы, создаёт каталоги, принимает `argv` и
-запускает `/BIN/CORE` как дочерний процесс.
+user-space `/BIN/SH` читает файлы, создаёт каталоги, принимает `argv`,
+делает `fork` + `exec` и ждёт `/BIN/CORE` через `waitpid`. `/BIN/FORKTEST`
+проверяет код возврата 42.
 
 ## Веха 7. User space
 
 - [x] Своя минимальная libc (`user/libc.c`)
 - [x] User-space shell `/BIN/SH` с базовыми командами
-- [x] `open`/`read`/`write`/`close`/`readdir`/`spawn`/`getpid`/`yield`
+- [x] `open`/`read`/`write`/`close`/`readdir`/`spawn`/`fork`/`exec`/
+      `waitpid`/`getpid`/`getppid`/`yield`
 - [x] Запись файлов из user space
 - [x] `argc`/`argv` и запуск программ с аргументами
 - [x] coreutils `/BIN/CORE`: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`,
-      `touch`, `write`, `append`, `echo`, `ps`, `pid`, `clear`
+      `touch`, `write`, `append`, `echo`, `ps`, `pid`, `ppid`, `clear`
+- [x] `/BIN/FORKTEST` — проверка `fork`/`waitpid` и кода возврата
 - [ ] `init` и автоматический старт user space при загрузке
 - [ ] Разнести coreutils по отдельным ELF-бинарникам
 - [ ] Редактор, компилятор (tinycc/порт gcc)

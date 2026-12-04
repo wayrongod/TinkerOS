@@ -14,7 +14,7 @@ process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.12.0
+TinkerOS 0.13.0
   ==================================================
   a small x86_64 operating system
   GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.12.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.13.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.12.0)
+## Что уже работает (0.13.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -126,18 +126,25 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] ELF64-загрузчик: `run PATH [ARGS]` загружает исполняемый файл
       с диска (PT_LOAD, BSS, entry point) в отдельном адресном пространстве
 - [x] `argc`/`argv`: ядро строит начальный user stack, `crt0.S` вызывает
-      `main(argc, argv)`, аргументы передаются в `spawn` и `run`
+      `main(argc, argv)`, аргументы передаются в `spawn`, `exec` и `run`
+- [x] `fork`: копирование user PML4 и всех user-страниц, child получает
+      собственный kernel stack и возвращается из `fork` со значением 0
+- [x] `exec`: замена образа процесса с новым address space, user stack,
+      kernel stack и переключением CR3 без потери процесса
+- [x] `waitpid`: код возврата, zombie-процессы, `TINKER_WAIT_NOHANG`,
+      parent/child связи и `getppid`
 - [x] Вытесняющий планировщик: round-robin на PIT 100 Гц и `int $0xff`,
       `PROCESS_READY/RUNNING/WAITING/EXITED`, свой kernel stack и CR3 на процесс
 - [x] `runbg PATH`, `wait PID` и `ps` для фоновых ELF-процессов
-- [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `open/read/write/close`,
-      `readdir`, `spawn`, `getpid`, `yield`, `mkdir`, `create`, `remove`
+- [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `/BIN/FORKTEST`,
+      `open/read/write/close`, `readdir`, `spawn`, `fork`, `exec`,
+      `waitpid`, `getpid`, `getppid`, `yield`, `mkdir`, `create`, `remove`
 - [x] Запись файлов из ring 3: `O_WRONLY`, `O_CREAT`, `O_TRUNC`, `O_APPEND`;
       данные сбрасываются на FAT32 при `close` и выходе процесса
 - [x] `/BIN/CORE`: отдельный multi-call coreutils (`ls`, `cat`, `cp`, `mv`,
       `rm`, `mkdir`, `touch`, `write`, `append`, `echo`, `ps`, `pid`, `clear`)
-- [x] User shell: `help`, `run`, `runbg`, `exit` и запуск `/BIN/CORE` как
-      дочернего процесса через `spawn`
+- [x] User shell: `help`, `run`, `runbg`, `wait`, `exit`; остальные команды
+      запускает через `fork` + `exec` и ждёт через `waitpid`
 - [x] Интерактивный kernel shell: `help`, `info`, `mem`, `memtest`, `heap`,
       `heaptest`, `logo`, `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
 - [x] Tinker-логотип из fastfetch в ядре
@@ -168,7 +175,7 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 стандартной библиотеки и без внешних runtime-зависимостей.
 
 Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.12.0`, ядро получает карту памяти и
+загрузчик — `TinkerOS UEFI 0.13.0`, ядро получает карту памяти и
 framebuffer, поднимает прерывания, входит в kernel shell и запускает
 user-space shell `/BIN/SH`.
 
@@ -183,8 +190,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.12.0-x86_64.img.xz
-sudo dd if=tinkeros-0.12.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.13.0-x86_64.img.xz
+sudo dd if=tinkeros-0.13.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -238,6 +245,7 @@ halt       остановить CPU
 help       список команд
 echo TEXT  напечатать текст
 pid        pid текущего процесса
+ppid       pid родительского процесса
 ls [PATH]  список каталога
 cat PATH...      вывести файлы
 write PATH TEXT  перезаписать файл строкой TEXT
@@ -248,15 +256,18 @@ mkdir PATH       создать каталог
 touch PATH       создать пустой файл
 rm PATH...       удалить файлы или пустые каталоги
 run PATH [ARGS]  запустить ELF и дождаться выхода
-runbg PATH [ARGS] запустить ELF в фоне
+runbg PATH [ARGS] запустить ELF в фоне и напечатать pid
+wait PID         дождаться дочернего процесса
 ps               список процессов
 clear            очистить экран
 exit             выйти в kernel shell
 ```
 
-Все команды кроме `help`, `run`, `runbg` и `exit` — это отдельный
-ELF-бинарник `/BIN/CORE`, который shell запускает через `spawn` и ждёт
-завершения. Он же умеет работать как `coreutils COMMAND [ARGS...]`.
+Все команды кроме `help`, `run`, `runbg`, `wait` и `exit` — это
+ELF-бинарник `/BIN/CORE`, который shell запускает дочерним процессом:
+`fork`, затем `exec`, затем `waitpid`. Сам coreutils умеет работать как
+`/BIN/CORE COMMAND [ARGS...]`. Демонстрация `fork`/`exec`/`waitpid` и кода
+возврата — `run /bin/forktest`.
 
 Например:
 
@@ -380,6 +391,7 @@ TinkerOS/
 │   ├── crt0.S               вход _start: argc/argv и вызов main
 │   ├── sh.c                 user-space shell
 │   ├── coreutils.c          multi-call coreutils /BIN/CORE
+│   ├── forktest.c           демонстрация fork/exec/waitpid
 │   └── hello.c              демонстрационная ELF-программа
 ├── docs/
 │   ├── architecture.md      как устроены загрузка, прерывания и память
@@ -400,8 +412,10 @@ TinkerOS/
 - Процессы изолированы по user PML4, но kernel half общий для всех.
 - Запись файлов буферизуется в памяти процесса и сбрасывается на FAT32 при
   `close` или выходе; общего page cache и mmap пока нет.
-- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF с
-  `argv`, а shell запускает coreutils как дочерний процесс.
+- Нет сигналов и pipe; `fork` копирует address space целиком, без COW.
+- `exec` сначала собирает новый образ в staging address space, поэтому при
+  ошибке старый процесс продолжает работу; при успехе выделяется новый
+  kernel stack, а старый освобождается отложенно.
 - Coreutils собраны одним multi-call бинарником `/BIN/CORE`, а не набором
   отдельных файлов.
 - Инсталлятора, полноценной libc и GUI пока нет.
@@ -415,9 +429,10 @@ TinkerOS/
    guard pages, stack canary; дальше — расширение адресных пространств.
 4. **Драйверы** — ATA PIO готов; дальше PCI, AHCI, RTC, USB и сеть.
 5. **Файловая система** — VFS и FAT32 read/write готовы; дальше своя ФС.
-6. **Процессы** — ring 3, syscall, ELF64 и вытесняющий планировщик готовы.
-7. **User space** — libc, `/BIN/SH`, `argv` и `/BIN/CORE` готовы; дальше
-   init, `fork`/`exec` и отдельные coreutils-бинарники.
+6. **Процессы** — ring 3, syscall, ELF64, вытесняющий планировщик,
+   `fork`, `exec` и `waitpid` готовы; дальше signals, pipes и COW.
+7. **User space** — libc, `/BIN/SH`, `argv`, `/BIN/CORE` и `/BIN/FORKTEST`
+   готовы; дальше init и отдельные coreutils-бинарники.
 8. **Реальное железо** — ACPI, APIC, USB, сеть, SMP.
 9. **Дистрибутив** — пакетный менеджер, репозиторий, установщик, GUI.
 

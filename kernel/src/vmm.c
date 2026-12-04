@@ -175,6 +175,76 @@ uint64_t vmm_create_user_pml4(void) {
     return new_pml4_phys;
 }
 
+static bool clone_user_table(uint64_t source_physical,
+                             uint64_t destination_physical, size_t level,
+                             uint64_t *pages, size_t *page_count,
+                             size_t max_pages) {
+    uint64_t *source = table_at(source_physical);
+    uint64_t *destination = table_at(destination_physical);
+
+    size_t limit = level == 0 ? 256 : 512;
+    for (size_t i = 0; i < limit; i++) {
+        uint64_t entry = source[i];
+        if ((entry & PTE_PRESENT) == 0) {
+            continue;
+        }
+
+        if (level < 3) {
+            if (entry & PTE_HUGE) {
+                return false;
+            }
+            uint64_t table_physical = pmm_alloc_page();
+            if (table_physical == 0) {
+                return false;
+            }
+            uint64_t *table = table_at(table_physical);
+            memset(table, 0, PMM_PAGE_SIZE);
+            destination[i] = (entry & (0xFFFULL | PTE_NX)) | table_physical;
+            if (!clone_user_table(entry & PTE_ADDR_MASK, table_physical,
+                                  level + 1, pages, page_count, max_pages)) {
+                return false;
+            }
+            continue;
+        }
+
+        if (*page_count >= max_pages) {
+            return false;
+        }
+        uint64_t page_physical = pmm_alloc_page();
+        if (page_physical == 0) {
+            return false;
+        }
+        memcpy(table_at(page_physical), table_at(entry & PTE_ADDR_MASK),
+               PMM_PAGE_SIZE);
+        destination[i] = (entry & (0xFFFULL | PTE_NX)) | page_physical;
+        pages[(*page_count)++] = page_physical;
+    }
+    return true;
+}
+
+bool vmm_clone_user_pml4(uint64_t source_pml4, uint64_t destination_pml4,
+                         uint64_t *pages, size_t *page_count,
+                         size_t max_pages) {
+    if (source_pml4 == 0 || destination_pml4 == 0 || pages == NULL
+     || page_count == NULL) {
+        return false;
+    }
+
+    *page_count = 0;
+    return clone_user_table(source_pml4, destination_pml4, 0, pages,
+                            page_count, max_pages);
+}
+
+void vmm_switch_address_space(uint64_t pml4_physical) {
+    uint64_t current;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(current));
+    current &= PTE_ADDR_MASK;
+    if (current == pml4_physical || pml4_physical == 0) {
+        return;
+    }
+    __asm__ volatile("mov %0, %%cr3" :: "r"(pml4_physical) : "memory");
+}
+
 void vmm_map_current_stack(uint64_t pml4_physical) {
     uint64_t rsp;
     __asm__ volatile("mov %%rsp, %0" : "=r"(rsp));

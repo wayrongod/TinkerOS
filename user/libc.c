@@ -47,6 +47,22 @@ long sys_spawn(const char *path, char *const argv[], int wait) {
     return syscall6(SYS_SPAWN, (long)path, (long)argv, wait, 0, 0, 0);
 }
 
+long sys_fork(void) {
+    return syscall6(SYS_FORK, 0, 0, 0, 0, 0, 0);
+}
+
+long sys_exec(const char *path, char *const argv[]) {
+    return syscall6(SYS_EXEC, (long)path, (long)argv, 0, 0, 0, 0);
+}
+
+long sys_waitpid(int pid, int *status, int options) {
+    return syscall6(SYS_WAITPID, pid, (long)status, options, 0, 0, 0);
+}
+
+long sys_getppid(void) {
+    return syscall6(SYS_GETPPID, 0, 0, 0, 0, 0, 0);
+}
+
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out) {
     return syscall6(SYS_READDIR, (long)path, (long)index, (long)out, 0, 0, 0);
 }
