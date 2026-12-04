@@ -20,6 +20,7 @@
 #define PF_X 1
 #define KERNEL_STACK_SIZE 16384ULL
 #define USER_STACK_VA 0x0000000000500000ULL
+#define USER_ARG_MAX 16
 
 typedef struct {
     unsigned char e_ident[16];
@@ -106,7 +107,47 @@ static bool map_process_page(struct process *process, uint64_t virtual_address,
     return true;
 }
 
-int elf_spawn(const char *path, int wait) {
+static bool build_user_stack(uint8_t *page, uint64_t *stack_top,
+                             const char *const *argv) {
+    uint64_t pointers[USER_ARG_MAX];
+    int argc = 0;
+    uint8_t *cursor = page + PMM_PAGE_SIZE;
+
+    if (argv != NULL) {
+        while (argv[argc] != NULL && argc < USER_ARG_MAX) {
+            size_t length = strlen(argv[argc]);
+            if (length + 1 > (size_t)(cursor - page)) {
+                break;
+            }
+            cursor -= length + 1;
+            memcpy(cursor, argv[argc], length + 1);
+            pointers[argc] = USER_STACK_VA
+                           + (uint64_t)(cursor - page);
+            argc++;
+        }
+    }
+
+    uintptr_t aligned = (uintptr_t)cursor & ~(uintptr_t)7;
+    uint64_t needed = (uint64_t)(argc + 2) * sizeof(uint64_t);
+    if (aligned < (uintptr_t)page + needed) {
+        return false;
+    }
+
+    uint64_t *stack = (uint64_t *)aligned;
+    stack--;
+    *stack = 0;
+    for (int i = argc - 1; i >= 0; i--) {
+        stack--;
+        *stack = pointers[i];
+    }
+    stack--;
+    *stack = (uint64_t)argc;
+
+    *stack_top = USER_STACK_VA + (uint64_t)((uint8_t *)stack - page);
+    return true;
+}
+
+int elf_spawn(const char *path, const char *const *argv, int wait) {
     if (path == NULL) {
         kprintf("run: usage: run PATH\n");
         return -1;
@@ -117,6 +158,13 @@ int elf_spawn(const char *path, int wait) {
     if (!vfs_read_file(path, &data, &size)) {
         kprintf("run: cannot read %s\n", path);
         return -1;
+    }
+
+    const char *default_argv[2];
+    if (argv == NULL) {
+        default_argv[0] = path;
+        default_argv[1] = NULL;
+        argv = default_argv;
     }
 
     if (size < sizeof(Elf64_Ehdr)) {
@@ -177,7 +225,13 @@ int elf_spawn(const char *path, int wait) {
         destroy_process(process);
         return -1;
     }
-    uint64_t user_stack_top = USER_STACK_VA + PMM_PAGE_SIZE;
+    uint64_t user_stack_top = 0;
+    if (!build_user_stack(stack_page, &user_stack_top, argv)) {
+        kprintf("run: arguments do not fit\n");
+        kfree(data);
+        destroy_process(process);
+        return -1;
+    }
 
     uint64_t entry = ehdr->e_entry;
     for (uint16_t i = 0; i < ehdr->e_phnum; i++) {
@@ -244,9 +298,9 @@ int elf_spawn(const char *path, int wait) {
 }
 
 void elf_run(const char *path) {
-    elf_spawn(path, 1);
+    elf_spawn(path, NULL, 1);
 }
 
 void elf_run_bg(const char *path) {
-    elf_spawn(path, 0);
+    elf_spawn(path, NULL, 0);
 }

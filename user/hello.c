@@ -1,6 +1,8 @@
 #include "libc.h"
 
-void _start(void) {
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
     puts("Hello from ELF!");
-    sys_exit(0);
+    return 0;
 }

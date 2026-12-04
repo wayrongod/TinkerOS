@@ -335,7 +335,8 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
             scheduler_yield();
             return 0;
         case SYS_SPAWN:
-            return (uint64_t)elf_spawn((const char *)arg1, arg2 != 0);
+            return (uint64_t)elf_spawn((const char *)arg1,
+                                       (const char *const *)arg2, arg3 != 0);
         case SYS_READDIR:
             return (uint64_t)read_directory((const char *)arg1, arg2,
                                             (struct tinker_dirent *)arg3);
@@ -352,7 +353,10 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
             console_clear();
             return 0;
         case SYS_EXIT:
-            kprintf("\n[user exited with code %lu]\n", (unsigned long)arg1);
+            if (arg1 != 0) {
+                kprintf("\n[user exited with code %lu]\n",
+                        (unsigned long)arg1);
+            }
             syscall_exit_requested = 1;
             scheduler_request_exit(arg1);
             return 0;

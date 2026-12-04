@@ -424,7 +424,7 @@ static void print_info(void) {
             TIMER_HZ);
     kprintf("  HHDM:   0x%lx\n", (unsigned long)hhdm_offset);
     print_memory();
-    kprintf("  user:   /bin/sh, /bin/hello in ring 3\n");
+    kprintf("  user:   /bin/sh, /bin/core, /bin/hello in ring 3\n");
     kprintf("  tink:   /REPO repository, manifests in /var/tink\n");
 }
 

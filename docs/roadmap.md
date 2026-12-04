@@ -4,12 +4,13 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.11.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Текущий релиз — 0.12.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4) и 9
 (`tink`) готовы; из вехи 3 готовы физический аллокатор, HHDM, map/unmap,
 W^X, `kmalloc`/`kfree`, guard pages и stack canary; из вехи 7 готовы
-минимальная libc, user-space shell `/BIN/SH` и запись файлов. Дальше —
-coreutils, `fork`/`exec`, APIC/SMP, своя ФС, installer и GUI.
+минимальная libc, user-space shell `/BIN/SH`, `argc`/`argv`, запись файлов
+и coreutils `/BIN/CORE`. Дальше — `fork`/`exec`, APIC/SMP, своя ФС,
+installer и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -102,22 +103,28 @@ canary и per-process пространства готовы. Осталось: �
 - [x] `wait PID`, `exit` через `SYS_EXIT`, `ps`
 - [x] Запись файлов через syscall (`open` с `O_WRONLY`/`O_CREAT`,
       `O_TRUNC`/`O_APPEND`, сброс буфера на FAT32 при `close`)
+- [x] `argc`/`argv`: ядро строит user stack, `crt0.S` вызывает
+      `main(argc, argv)`, `SYS_SPAWN` принимает массив аргументов
 - [ ] `fork`, `exec` как системные вызовы (сейчас запуск делает `elf.c`)
 - [ ] Сигналы и pipe
 
 **Готово, когда:** две пользовательские программы работают одновременно,
 shell запускает внешние команды. Проверено в QEMU/OVMF: `run /bin/hello`,
 `runbg /bin/work`, `ps`, `wait 1`, возврат в shell после выхода процесса;
-user-space `/BIN/SH` читает файлы, создаёт каталоги и запускает ELF.
+user-space `/BIN/SH` читает файлы, создаёт каталоги, принимает `argv` и
+запускает `/BIN/CORE` как дочерний процесс.
 
 ## Веха 7. User space
 
 - [x] Своя минимальная libc (`user/libc.c`)
 - [x] User-space shell `/BIN/SH` с базовыми командами
 - [x] `open`/`read`/`write`/`close`/`readdir`/`spawn`/`getpid`/`yield`
-- [x] Запись файлов из user space и `cp`/`mv` в shell
+- [x] Запись файлов из user space
+- [x] `argc`/`argv` и запуск программ с аргументами
+- [x] coreutils `/BIN/CORE`: `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`,
+      `touch`, `write`, `append`, `echo`, `ps`, `pid`, `clear`
 - [ ] `init` и автоматический старт user space при загрузке
-- [ ] coreutils: `cp`, `mv`, `ps`, `mkdir`, `rm` как отдельные программы
+- [ ] Разнести coreutils по отдельным ELF-бинарникам
 - [ ] Редактор, компилятор (tinycc/порт gcc)
 - [ ] Динамический линкер
 

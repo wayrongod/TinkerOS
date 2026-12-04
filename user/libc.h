@@ -13,7 +13,7 @@ long sys_close(int fd);
 long sys_lseek(int fd, long offset, int whence);
 long sys_getpid(void);
 long sys_yield(void);
-long sys_spawn(const char *path, int wait);
+long sys_spawn(const char *path, char *const argv[], int wait);
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out);
 long sys_getproc(size_t index, struct tinker_procinfo *out);
 long sys_mkdir(const char *path);

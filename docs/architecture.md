@@ -208,20 +208,27 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `SYS_OPEN` принимает `TINKER_OPEN_WRITE`, `TINKER_OPEN_CREATE`,
 `TINKER_OPEN_TRUNC` и `TINKER_OPEN_APPEND`, а `SYS_WRITE` с fd ≥ 3 меняет
 буфер файла в памяти. `SYS_LSEEK` разрешает уходить за конец writable-файла;
-следующая запись заполняет разрыв нулями.
+следующая запись заполняет разрыв нулями. `SYS_SPAWN` принимает путь,
+массив `argv` и флаг ожидания.
 
 `elf.c` читает ELF64 через VFS, проверяет заголовок, маппит `PT_LOAD`
 в отдельный user PML4 через `vmm_map_page_in()`, обнуляет BSS и строит
-синтетический `struct interrupt_frame` на kernel stack процесса. Возврат
-из `isr_common` через `iretq` переводит CPU в ring 3. SMAP отключается в
-`syscall_init()`, чтобы ядро могло читать user-буферы.
+начальный user stack: строки аргументов, массив указателей, `NULL` и
+`argc`. Затем на kernel stack процесса кладётся синтетический
+`struct interrupt_frame`. Возврат из `isr_common` через `iretq` переводит
+CPU в ring 3, а `user/crt0.S` читает `argc`/`argv`, вызывает
+`main(argc, argv)` и завершает процесс с кодом возврата. SMAP отключается
+в `syscall_init()`, чтобы ядро могло читать user-буферы.
 
 Минимальная libc (`user/libc.c`) даёт обёртки syscall'ов, строки, вывод
-чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO` и `/BIN/SH` —
-user-space shell с командами `help`, `echo`, `pid`, `ls`, `cat`, `mkdir`,
-`touch`, `rm`, `run`, `runbg`, `ps`, `clear` и `exit`. Из kernel shell его
-запускает команда `user` (синоним `sh`), а `run /bin/sh` делает то же
-самое через ELF-загрузчик.
+чисел и `read_line()`. Поверх неё собраны `/BIN/HELLO`, `/BIN/SH` и
+`/BIN/CORE`. User shell оставляет себе `help`, `run`, `runbg` и `exit`, а
+остальные команды запускает как дочерний `/BIN/CORE` через `spawn` с
+`argv[0]`, равным имени команды. `/BIN/CORE` — multi-call coreutils:
+`ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `write`, `append`,
+`echo`, `ps`, `pid`, `clear`; его можно вызвать и напрямую:
+`run /bin/core COMMAND ARGS`. Из kernel shell user space стартует командой
+`user` (синоним `sh`).
 
 ## Процессы и планировщик
 
@@ -301,12 +308,14 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
 - Файлы пишутся через буфер процесса; общего page cache, mmap и
   конкурентного доступа нескольких процессов к одному файлу пока нет.
-- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF.
+- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF с
+  готовым `argv`.
+- Coreutils собраны одним multi-call бинарником, а не набором файлов.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
 - PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
 - `tink` работает поверх FAT32, своей ФС пока нет.
 - Secure Boot не поддерживается: загрузчик не подписан.
-- Инсталлятора, полноценной libc, coreutils и GUI пока нет.
+- Инсталлятора, полноценной libc и GUI пока нет.
 
-Следующий шаг: `fork`/`exec`, signals/pipes, отдельные coreutils, затем
-своя ФС, installer, APIC/SMP и framebuffer GUI.
+Следующий шаг: `fork`/`exec`, signals/pipes, отдельные coreutils-бинарники,
+затем своя ФС, installer, APIC/SMP и framebuffer GUI.

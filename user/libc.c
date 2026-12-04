@@ -43,8 +43,8 @@ long sys_yield(void) {
     return syscall6(SYS_YIELD, 0, 0, 0, 0, 0, 0);
 }
 
-long sys_spawn(const char *path, int wait) {
-    return syscall6(SYS_SPAWN, (long)path, wait, 0, 0, 0, 0);
+long sys_spawn(const char *path, char *const argv[], int wait) {
+    return syscall6(SYS_SPAWN, (long)path, (long)argv, wait, 0, 0, 0);
 }
 
 long sys_readdir(const char *path, size_t index, struct tinker_dirent *out) {

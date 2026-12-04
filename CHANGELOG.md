@@ -13,6 +13,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - `fork`/`exec`, signals, pipes and separate coreutils binaries.
 
+## [0.12.0] - 2026-12-04
+
+### Added
+
+- `argc`/`argv` for user-space programs. `elf_spawn()` builds the initial
+  stack with argument strings, a pointer array and `argc`.
+- `user/crt0.S`: `_start` reads `argc`/`argv`, calls `main()` and exits with
+  its return code.
+- `SYS_SPAWN(path, argv, wait)` accepts an argument vector; `run PATH ARGS`
+  and `runbg PATH ARGS` pass arguments to the child.
+- Multi-call coreutils binary `/BIN/CORE` with `ls`, `cat`, `cp`, `mv`,
+  `rm`, `mkdir`, `touch`, `write`, `append`, `echo`, `ps`, `pid` and
+  `clear`. It can also be called as `run /bin/core COMMAND ARGS`.
+- User shell now runs coreutils as a child ELF through `spawn` and waits
+  for it, instead of duplicating every command in the shell.
+
+### Changed
+
+- `/BIN/HELLO` and `/BIN/SH` now use `main(argc, argv)` via `crt0.S`.
+- `SYS_EXIT` prints a message only for a non-zero exit code, so normal
+  coreutils runs stay quiet.
+
 ## [0.11.0] - 2026-12-04
 
 ### Added
@@ -248,7 +270,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wayrongod/TinkerOS/compare/v0.8.0...v0.9.0

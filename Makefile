@@ -33,8 +33,10 @@ DIST_KERNEL := $(DIST_DIR)/$(DIST_STEM).elf
 DIST_LOADER := $(DIST_DIR)/$(DIST_STEM)-BOOTX64.EFI
 
 USER_LIBC   := $(BUILD_DIR)/user/libc.o
+USER_CRT0   := $(BUILD_DIR)/user/crt0.o
 USER_HELLO  := $(BUILD_DIR)/user-hello.elf
 USER_SH     := $(BUILD_DIR)/user-sh.elf
+USER_CORE   := $(BUILD_DIR)/user-coreutils.elf
 
 USER_CFLAGS := \
     -std=gnu11 -O2 -g \
@@ -160,15 +162,23 @@ $(USER_LIBC): user/libc.c user/libc.h include/tinkeros/syscall.h
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(USER_HELLO): user/hello.c user/libc.h $(USER_LIBC)
+$(USER_CRT0): user/crt0.S
 	@mkdir -p $(dir $@)
-	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/hello.c $(USER_LIBC)
+	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-$(USER_SH): user/sh.c user/libc.h $(USER_LIBC)
+$(USER_HELLO): user/hello.c user/libc.h $(USER_LIBC) $(USER_CRT0)
 	@mkdir -p $(dir $@)
-	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/sh.c $(USER_LIBC)
+	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/hello.c $(USER_LIBC) $(USER_CRT0)
 
-$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH)
+$(USER_SH): user/sh.c user/libc.h $(USER_LIBC) $(USER_CRT0)
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/sh.c $(USER_LIBC) $(USER_CRT0)
+
+$(USER_CORE): user/coreutils.c user/libc.h $(USER_LIBC) $(USER_CRT0)
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/coreutils.c $(USER_LIBC) $(USER_CRT0)
+
+$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE)
 	@command -v parted >/dev/null 2>&1 || { \
 		echo "error: parted not found. Install it with:"; \
 		echo "  sudo apt install parted mtools"; \
@@ -189,6 +199,7 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH)
 	mmd -i $(IMAGE)@@1M ::/BIN ::/REPO ::/REPO/hello ::/var ::/var/tink
 	mcopy -i $(IMAGE)@@1M $(USER_HELLO) ::/BIN/hello
 	mcopy -i $(IMAGE)@@1M $(USER_SH) ::/BIN/sh
+	mcopy -i $(IMAGE)@@1M $(USER_CORE) ::/BIN/core
 	printf 'name: hello\nversion: 1.0.0\ndescription: demo package for tink\n' > $(BUILD_DIR)/pkg-meta.txt
 	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META
