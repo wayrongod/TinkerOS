@@ -100,6 +100,89 @@ static void command_cat(const char *path) {
     sys_close(fd);
 }
 
+static void command_write(const char *path, const char *text, int append) {
+    if (path == NULL || text == NULL) {
+        puts(append ? "usage: append PATH TEXT" : "usage: write PATH TEXT");
+        return;
+    }
+
+    int flags = TINKER_OPEN_WRITE | TINKER_OPEN_CREATE;
+    flags |= append ? TINKER_OPEN_APPEND : TINKER_OPEN_TRUNC;
+
+    long fd = sys_open(path, flags);
+    if (fd < 0) {
+        puts("write: cannot open file");
+        return;
+    }
+
+    size_t length = strlen(text);
+    long written = sys_write(fd, text, length);
+    if (written == (long)length) {
+        written = sys_write(fd, "\n", 1);
+        if (written == 1) {
+            written = (long)length;
+        }
+    }
+
+    if (sys_close(fd) < 0 || written != (long)length) {
+        puts("write: failed");
+    }
+}
+
+static int copy_file(const char *source, const char *destination) {
+    long input = sys_open(source, TINKER_OPEN_READ);
+    if (input < 0) {
+        return -1;
+    }
+
+    long output = sys_open(destination, TINKER_OPEN_WRITE
+                                       | TINKER_OPEN_CREATE
+                                       | TINKER_OPEN_TRUNC);
+    if (output < 0) {
+        sys_close(input);
+        return -1;
+    }
+
+    char buffer[512];
+    int result = 0;
+    for (;;) {
+        long count = sys_read(input, buffer, sizeof(buffer));
+        if (count < 0) {
+            result = -1;
+            break;
+        }
+        if (count == 0) {
+            break;
+        }
+        if (sys_write(output, buffer, (size_t)count) != count) {
+            result = -1;
+            break;
+        }
+    }
+
+    if (sys_close(input) < 0) {
+        result = -1;
+    }
+    if (sys_close(output) < 0) {
+        result = -1;
+    }
+    return result;
+}
+
+static void command_cp(const char *source, const char *destination, int move) {
+    if (source == NULL || destination == NULL) {
+        puts(move ? "usage: mv SRC DST" : "usage: cp SRC DST");
+        return;
+    }
+    if (copy_file(source, destination) < 0) {
+        puts(move ? "mv: failed" : "cp: failed");
+        return;
+    }
+    if (move && sys_remove(source) < 0) {
+        puts("mv: failed to remove source");
+    }
+}
+
 static void command_ps(void) {
     puts("PID STATE NAME CR3");
     for (size_t index = 0; index < 16; index++) {
@@ -126,6 +209,10 @@ static void command_help(void) {
     puts("  pid        current process id");
     puts("  ls [PATH]  list directory");
     puts("  cat PATH   print file");
+    puts("  write PATH TEXT  overwrite file with TEXT");
+    puts("  append PATH TEXT append TEXT to file");
+    puts("  cp SRC DST copy file");
+    puts("  mv SRC DST move file");
     puts("  mkdir PATH create directory");
     puts("  touch PATH create empty file");
     puts("  rm PATH    remove file");
@@ -154,6 +241,22 @@ static void execute_command(char *line) {
         command_ls(next_argument(&cursor));
     } else if (strcmp(command, "cat") == 0) {
         command_cat(next_argument(&cursor));
+    } else if (strcmp(command, "write") == 0) {
+        char *path = next_argument(&cursor);
+        char *text = skip_spaces(cursor);
+        command_write(path, text, 0);
+    } else if (strcmp(command, "append") == 0) {
+        char *path = next_argument(&cursor);
+        char *text = skip_spaces(cursor);
+        command_write(path, text, 1);
+    } else if (strcmp(command, "cp") == 0) {
+        char *source = next_argument(&cursor);
+        char *destination = next_argument(&cursor);
+        command_cp(source, destination, 0);
+    } else if (strcmp(command, "mv") == 0) {
+        char *source = next_argument(&cursor);
+        char *destination = next_argument(&cursor);
+        command_cp(source, destination, 1);
     } else if (strcmp(command, "mkdir") == 0) {
         const char *path = next_argument(&cursor);
         if (path == NULL || sys_mkdir(path) < 0) {

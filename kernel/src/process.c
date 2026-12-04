@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "heap.h"
+#include "vfs.h"
 
 static struct process processes[PROCESS_MAX];
 static int next_pid = 1;
@@ -93,6 +94,9 @@ void process_close_files(struct process *process) {
 
     for (size_t i = 0; i < PROCESS_MAX_FILES; i++) {
         struct process_file *file = &process->files[i];
+        if (file->used && file->writable && file->dirty) {
+            vfs_write(file->path, file->data, file->size);
+        }
         if (file->data != NULL) {
             kfree(file->data);
         }

@@ -60,14 +60,32 @@ static int open_file(struct process *process, const char *path, uint64_t flags) 
     if (process == NULL || path == NULL || path[0] == '\0') {
         return -1;
     }
-    if (flags != 0) {
+    if ((flags & ~(uint64_t)(TINKER_OPEN_WRITE | TINKER_OPEN_CREATE
+                            | TINKER_OPEN_TRUNC | TINKER_OPEN_APPEND)) != 0) {
         return -1;
     }
 
+    bool writable = (flags & (TINKER_OPEN_WRITE | TINKER_OPEN_CREATE
+                            | TINKER_OPEN_TRUNC | TINKER_OPEN_APPEND)) != 0;
+    bool append = (flags & TINKER_OPEN_APPEND) != 0;
+
     void *data = NULL;
     uint64_t size = 0;
-    if (!vfs_read_file(path, &data, &size)) {
-        return -1;
+    bool exists = vfs_read_file(path, &data, &size);
+
+    if (!exists) {
+        if ((flags & TINKER_OPEN_CREATE) == 0) {
+            return -1;
+        }
+        if (!vfs_create(path)) {
+            return -1;
+        }
+        data = NULL;
+        size = 0;
+    } else if ((flags & TINKER_OPEN_TRUNC) != 0) {
+        kfree(data);
+        data = NULL;
+        size = 0;
     }
 
     for (uint64_t i = 0; i < PROCESS_MAX_FILES; i++) {
@@ -80,7 +98,10 @@ static int open_file(struct process *process, const char *path, uint64_t flags) 
         file->used = true;
         file->data = data;
         file->size = size;
-        file->offset = 0;
+        file->offset = append ? size : 0;
+        file->writable = writable;
+        file->append = append;
+        file->dirty = (flags & TINKER_OPEN_TRUNC) != 0;
         size_t path_length = 0;
         while (path[path_length] != '\0'
             && path_length + 1 < PROCESS_FILE_PATH_LEN) {
@@ -101,9 +122,16 @@ static int close_file(struct process *process, uint64_t fd) {
         return -1;
     }
 
+    int result = 0;
+    if (file->writable && file->dirty) {
+        if (!vfs_write(file->path, file->data, file->size)) {
+            result = -1;
+        }
+    }
+
     kfree(file->data);
     memset(file, 0, sizeof(*file));
-    return 0;
+    return result;
 }
 
 static int read_file(struct process *process, struct process_file *file,
@@ -119,6 +147,51 @@ static int read_file(struct process *process, struct process_file *file,
     }
     memcpy(buffer, file->data + file->offset, (size_t)count);
     file->offset += count;
+    return (int)count;
+}
+
+static int write_file(struct process *process, struct process_file *file,
+                      const void *buffer, uint64_t count) {
+    (void)process;
+    if (file == NULL || buffer == NULL) {
+        return -1;
+    }
+    if (!file->writable) {
+        return -1;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    if (file->append) {
+        file->offset = file->size;
+    }
+
+    uint64_t end = file->offset + count;
+    if (end < file->offset) {
+        return -1;
+    }
+
+    if (end > file->size) {
+        uint8_t *new_data = kmalloc((size_t)end);
+        if (new_data == NULL) {
+            return -1;
+        }
+        if (file->size > 0 && file->data != NULL) {
+            memcpy(new_data, file->data, (size_t)file->size);
+        }
+        if (end > file->size) {
+            memset(new_data + file->size, 0, (size_t)(end - file->size));
+        }
+        if (file->data != NULL) {
+            kfree(file->data);
+        }
+        file->data = new_data;
+        file->size = end;
+    }
+
+    memcpy(file->data + file->offset, buffer, (size_t)count);
+    file->offset += count;
+    file->dirty = true;
     return (int)count;
 }
 
@@ -139,7 +212,10 @@ static int seek_file(struct process *process, uint64_t fd, int64_t offset,
     }
 
     int64_t result = base + offset;
-    if (result < 0 || (uint64_t)result > file->size) {
+    if (result < 0) {
+        return -1;
+    }
+    if (!file->writable && (uint64_t)result > file->size) {
         return -1;
     }
     file->offset = (uint64_t)result;
@@ -222,17 +298,18 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
 
     switch (number) {
         case SYS_WRITE: {
-            if (arg1 != 1 && arg1 != 2) {
-                return (uint64_t)-1;
+            if (arg1 == 1 || arg1 == 2) {
+                const char *buffer = (const char *)arg2;
+                if (buffer == NULL) {
+                    return (uint64_t)-1;
+                }
+                for (uint64_t i = 0; i < arg3; i++) {
+                    console_putc(buffer[i]);
+                }
+                return arg3;
             }
-            const char *buffer = (const char *)arg2;
-            if (buffer == NULL) {
-                return (uint64_t)-1;
-            }
-            for (uint64_t i = 0; i < arg3; i++) {
-                console_putc(buffer[i]);
-            }
-            return arg3;
+            return (uint64_t)write_file(process, file_by_fd(process, arg1),
+                                        (const void *)arg2, arg3);
         }
         case SYS_READ: {
             if (arg1 == 0) {

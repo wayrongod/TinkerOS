@@ -204,7 +204,11 @@ kernel stack текущего процесса. SYSCALL/SYSRET настраив�
 `SYS_GETPID`, `SYS_YIELD`, `SYS_SPAWN`, `SYS_READDIR`, `SYS_GETPROC`,
 `SYS_MKDIR`, `SYS_CREATE`, `SYS_REMOVE`, `SYS_CLEAR` и `SYS_EXIT`.
 `SYS_READ` с fd 0 читает клавиатуру или serial, `SYS_OPEN` загружает файл
-через VFS и кладёт его в per-process таблицу открытых файлов.
+через VFS и кладёт его в per-process таблицу открытых файлов. Для записи
+`SYS_OPEN` принимает `TINKER_OPEN_WRITE`, `TINKER_OPEN_CREATE`,
+`TINKER_OPEN_TRUNC` и `TINKER_OPEN_APPEND`, а `SYS_WRITE` с fd ≥ 3 меняет
+буфер файла в памяти. `SYS_LSEEK` разрешает уходить за конец writable-файла;
+следующая запись заполняет разрыв нулями.
 
 `elf.c` читает ELF64 через VFS, проверяет заголовок, маппит `PT_LOAD`
 в отдельный user PML4 через `vmm_map_page_in()`, обнуляет BSS и строит
@@ -233,8 +237,9 @@ user-space shell с командами `help`, `echo`, `pid`, `ls`, `cat`, `mkdi
 При `SYS_EXIT` процесс помечается `EXITED`, просыпаются ожидающие его
 процессы, закрываются файлы, освобождаются user-страницы и PML4. `ps`
 печатает pid, состояние и физический адрес CR3. Таблица открытых файлов
-живёт в `struct process` (до 8 fd начиная с 3) и очищается вместе с
-процессом.
+живёт в `struct process` (до 8 fd начиная с 3). При `close` и при выходе
+процесса грязные буферы сбрасываются на FAT32 через `vfs_write()`, после
+чего память файла освобождается.
 
 ## Консоль, serial и ввод
 
@@ -294,14 +299,14 @@ Shift/Caps Lock и складывает символы в ring buffer; IRQ1 то
 ## Ограничения и следующий шаг
 
 - identity/HHDM покрывают первые 64 ГиБ; PMM управляет первыми 4 ГиБ.
-- Файлы из user space пока только читаются; `SYS_WRITE` пишет в консоль,
-  а не в файл.
-- Нет `fork`, `exec`, сигналов, pipe и полноценных fd поверх VFS.
+- Файлы пишутся через буфер процесса; общего page cache, mmap и
+  конкурентного доступа нескольких процессов к одному файлу пока нет.
+- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF.
 - Kernel half общий для всех процессов; user half изолирован по PML4.
 - PIC вместо APIC/IOAPIC; SMP, AHCI, RTC и USB ещё нет.
 - `tink` работает поверх FAT32, своей ФС пока нет.
 - Secure Boot не поддерживается: загрузчик не подписан.
 - Инсталлятора, полноценной libc, coreutils и GUI пока нет.
 
-Следующий шаг: запись файлов из user space, `fork`/`exec`, signals/pipes,
-coreutils, затем своя ФС, installer, APIC/SMP и framebuffer GUI.
+Следующий шаг: `fork`/`exec`, signals/pipes, отдельные coreutils, затем
+своя ФС, installer, APIC/SMP и framebuffer GUI.

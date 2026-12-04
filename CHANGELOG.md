@@ -11,7 +11,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - APIC/IOAPIC, SMP, AHCI, RTC and USB.
 - Own filesystem, installer and framebuffer GUI.
-- File writes, `fork`/`exec`, signals, pipes and coreutils.
+- `fork`/`exec`, signals, pipes and separate coreutils binaries.
+
+## [0.11.0] - 2026-12-04
+
+### Added
+
+- Writable file descriptors in user space. `SYS_OPEN` honours
+  `TINKER_OPEN_WRITE`, `TINKER_OPEN_CREATE`, `TINKER_OPEN_TRUNC` and
+  `TINKER_OPEN_APPEND`; `SYS_WRITE` now writes to file descriptors as well
+  as the console.
+- `SYS_LSEEK` allows seeking past the end of writable files and zero-fills
+  the gap on the next write.
+- `process_close_files()` flushes dirty file buffers to FAT32 through VFS,
+  so data survives `close`, `exit` and reboot.
+- User-shell commands `write PATH TEXT`, `append PATH TEXT`, `cp SRC DST`
+  and `mv SRC DST`.
+
+### Changed
+
+- Open-file entries track `path`, `writable`, `append` and `dirty` state.
+- File data is kept in a per-process memory buffer while open; the write
+  is committed on close or process exit.
 
 ## [0.10.0] - 2026-12-04
 
@@ -227,7 +248,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/wayrongod/TinkerOS/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/wayrongod/TinkerOS/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wayrongod/TinkerOS/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wayrongod/TinkerOS/compare/v0.7.0...v0.8.0

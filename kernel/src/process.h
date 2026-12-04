@@ -21,6 +21,7 @@ struct process_file {
     uint64_t offset;
     bool writable;
     bool append;
+    bool dirty;
 };
 
 enum process_state {

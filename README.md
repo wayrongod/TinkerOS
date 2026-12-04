@@ -14,7 +14,7 @@ process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.10.0
+TinkerOS 0.11.0
   ==================================================
   a small x86_64 operating system
   GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
@@ -58,7 +58,7 @@ sudo apt install qemu-system-x86 ovmf
 qemu-system-x86_64 -M q35 -m 2G \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.10.0-x86_64.img,format=raw,if=ide \
+  -drive file=tinkeros-0.11.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +93,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.10.0)
+## Что уже работает (0.11.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -128,10 +128,12 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 - [x] Вытесняющий планировщик: round-robin на PIT 100 Гц и `int $0xff`,
       `PROCESS_READY/RUNNING/WAITING/EXITED`, свой kernel stack и CR3 на процесс
 - [x] `runbg PATH`, `wait PID` и `ps` для фоновых ELF-процессов
-- [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `open/read/close`,
+- [x] User space: libc, `/BIN/SH`, `/BIN/HELLO`, `open/read/write/close`,
       `readdir`, `spawn`, `getpid`, `yield`, `mkdir`, `create`, `remove`
-- [x] User shell: `help`, `echo`, `pid`, `ls`, `cat`, `mkdir`, `touch`, `rm`,
-      `run`, `runbg`, `ps`, `clear`, `exit`
+- [x] Запись файлов из ring 3: `O_WRONLY`, `O_CREAT`, `O_TRUNC`, `O_APPEND`;
+      данные сбрасываются на FAT32 при `close` и выходе процесса
+- [x] User shell: `help`, `echo`, `pid`, `ls`, `cat`, `write`, `append`,
+      `cp`, `mv`, `mkdir`, `touch`, `rm`, `run`, `runbg`, `ps`, `clear`, `exit`
 - [x] Интерактивный kernel shell: `help`, `info`, `mem`, `memtest`, `heap`,
       `heaptest`, `logo`, `uptime`, `echo`, `clear`, `fault`, `reboot`, `halt`
 - [x] Tinker-логотип из fastfetch в ядре
@@ -162,7 +164,7 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 стандартной библиотеки и без внешних runtime-зависимостей.
 
 Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.10.0`, ядро получает карту памяти и
+загрузчик — `TinkerOS UEFI 0.11.0`, ядро получает карту памяти и
 framebuffer, поднимает прерывания, входит в kernel shell и запускает
 user-space shell `/BIN/SH`.
 
@@ -177,8 +179,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.10.0-x86_64.img.xz
-sudo dd if=tinkeros-0.10.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.11.0-x86_64.img.xz
+sudo dd if=tinkeros-0.11.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -234,6 +236,10 @@ echo TEXT  напечатать текст
 pid        pid текущего процесса
 ls [PATH]  список каталога
 cat PATH   вывести файл
+write PATH TEXT  перезаписать файл строкой TEXT
+append PATH TEXT дописать TEXT в конец файла
+cp SRC DST скопировать файл
+mv SRC DST переместить файл
 mkdir PATH создать каталог
 touch PATH создать пустой файл
 rm PATH    удалить файл или пустой каталог
@@ -254,6 +260,11 @@ tinker@tinkeros:~$ ls /BIN
 35288 SH
 tinker@tinkeros:~$ cat /REPO/HELLO/HELLO.TXT
 Hello from tink package
+tinker@tinkeros:~$ write /TMP/NOTE.TXT hello from ring 3
+tinker@tinkeros:~$ append /TMP/NOTE.TXT second line
+tinker@tinkeros:~$ cat /TMP/NOTE.TXT
+hello from ring 3
+second line
 tinker@tinkeros:~$ run /bin/hello
 Hello from ELF!
 [user exited with code 0]
@@ -375,9 +386,9 @@ TinkerOS/
 - Прерывания идут через PIC; APIC/IOAPIC и SMP ещё нет.
 - Планировщик одиноканальный: нет multicore, приоритетов и syscall-блокировок.
 - Процессы изолированы по user PML4, но kernel half общий для всех.
-- User space умеет читать файлы и менять каталоги, но записи в файлы через
-  syscall пока нет.
-- Нет `fork`, `exec`, сигналов, pipe и файловых дескрипторов поверх VFS.
+- Запись файлов буферизуется в памяти процесса и сбрасывается на FAT32 при
+  `close` или выходе; общего page cache и mmap пока нет.
+- Нет `fork`, `exec`, сигналов и pipe; `spawn` создаёт процесс из ELF.
 - Инсталлятора, полноценной libc, coreutils и GUI пока нет.
 
 ## Дорожная карта
@@ -390,8 +401,8 @@ TinkerOS/
 4. **Драйверы** — ATA PIO готов; дальше PCI, AHCI, RTC, USB и сеть.
 5. **Файловая система** — VFS и FAT32 read/write готовы; дальше своя ФС.
 6. **Процессы** — ring 3, syscall, ELF64 и вытесняющий планировщик готовы.
-7. **User space** — минимальная libc и `/BIN/SH` готовы; дальше init,
-   coreutils, запись файлов и `fork`/`exec`.
+7. **User space** — libc, `/BIN/SH` и запись файлов готовы; дальше init,
+   отдельные coreutils и `fork`/`exec`.
 8. **Реальное железо** — ACPI, APIC, USB, сеть, SMP.
 9. **Дистрибутив** — пакетный менеджер, репозиторий, установщик, GUI.
 
