@@ -4,12 +4,12 @@
 железе, имеет процессы, файловую систему, user space и пакетный менеджер.
 Идём вехами: каждая должна заканчиваться системой, которую можно запустить.
 
-Текущий релиз — 0.22.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
+Рабочая версия — 0.23.0: вехи 1–2, 4 (ATA PIO), 5 (VFS + FAT32 read/write),
 6 (ring 3, syscall, ELF64, вытесняющий планировщик, per-process PML4,
 `fork`/`exec`/`waitpid`) и 9 (`tink`) готовы; pipes и shell-конвейеры готовы; из вехи 3 готовы физический
 аллокатор, HHDM, map/unmap, W^X, `kmalloc`/`kfree`, guard pages и stack
 canary; из вехи 7 готовы минимальная libc, user-space shell `/BIN/SH`,
-`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — TinkFS-as-root/раздел, installer, APIC/SMP и GUI., APIC/SMP, своя ФС, installer и GUI.
+`argc`/`argv`, запись файлов и coreutils `/BIN/CORE`. Дальше — TinkFS-as-root/раздел, installer, APIC/SMP и GUI.
 
 ## Веха 1. Загрузка и вывод
 
@@ -70,7 +70,8 @@ canary и per-process пространства готовы. Осталось: �
 - [ ] PCI enumeration
 - [ ] AHCI
 - [ ] Таймер (PIT/HPET/TSC)
-- [ ] RTC
+- [x] Календарное время через UEFI GetTime и PIT, команда `date`
+- [ ] Повторная синхронизация с RTC во время работы
 - [ ] Последовательный порт как устройство
 - [ ] Framebuffer как устройство, несколько консолей
 - [ ] UEFI GOP для смены режима на реальном железе
