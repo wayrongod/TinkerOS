@@ -737,6 +737,13 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     loader_log(" pages\n");
     loader_log("leaving UEFI boot services\n");
 
+    EFI_TIME now;
+    if (st->RuntimeServices && st->RuntimeServices->GetTime &&
+        st->RuntimeServices->GetTime(&now, NULL) == EFI_SUCCESS) {
+        boot_info->clock = (struct boot_clock){
+            now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second
+        };
+    }
     leave_boot_services(boot_info);
 
     

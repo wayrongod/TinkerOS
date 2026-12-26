@@ -55,6 +55,21 @@ typedef struct {
 } EFI_TABLE_HEADER;
 
 typedef struct {
+    UINT16 Year;
+    UINT8 Month, Day, Hour, Minute, Second, Pad1;
+    UINT32 Nanosecond;
+    int16_t TimeZone;
+    UINT8 Daylight, Pad2;
+} EFI_TIME;
+
+_Static_assert(sizeof(EFI_TIME) == 16, "EFI_TIME ABI");
+
+typedef struct {
+    EFI_TABLE_HEADER Hdr;
+    EFI_STATUS (EFIAPI *GetTime)(EFI_TIME *time, void *capabilities);
+} EFI_RUNTIME_PREFIX;
+
+typedef struct {
     UINT32 Type;
     UINT32 Pad;
     EFI_PHYSICAL_ADDRESS PhysicalStart;
@@ -209,7 +224,7 @@ typedef struct {
     EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *ConOut;
     EFI_HANDLE StandardErrorHandle;
     EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *StdErr;
-    void *RuntimeServices;
+    EFI_RUNTIME_PREFIX *RuntimeServices;
     EFI_BOOT_SERVICES *BootServices;
     UINTN NumberOfTableEntries;
     void *ConfigurationTable;
