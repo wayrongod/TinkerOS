@@ -48,8 +48,10 @@ bool gpt_find_esp(uint64_t *start_lba, uint64_t *size_lba) {
         }
 
         *start_lba = *(uint64_t *)(entry + 32);
-        *size_lba = *(uint64_t *)(entry + 40);
-        return *start_lba != 0;
+        uint64_t last = *(uint64_t *)(entry + 40);
+        if (!*start_lba || last < *start_lba || last >= ata_sector_count()) return false;
+        *size_lba = last - *start_lba + 1;
+        return true;
     }
 
     return false;

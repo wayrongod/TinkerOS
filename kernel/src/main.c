@@ -130,7 +130,7 @@ void kmain(struct boot_info *info) {
     if (info == NULL || info->magic != TINKEROS_BOOT_MAGIC) {
         panic("The bootloader did not provide a valid boot_info structure.");
     }
-    if (info->version != TINKEROS_BOOT_VERSION) {
+    if (info->version != TINKEROS_BOOT_VERSION || info->header_size != sizeof(*info)) {
         panic("Unsupported boot_info version.");
     }
 

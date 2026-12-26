@@ -5,6 +5,7 @@
 #include "console.h"
 #include "fat32.h"
 #include "gpt.h"
+#include "heap.h"
 #include "vfs.h"
 #include "tinkfs.h"
 
@@ -25,6 +26,9 @@ bool vfs_init(void) {
     }
 
     vfs_mounted = true;
+    if (!tinkfs_mount("/TINKFS.TFS")) {
+        kprintf("vfs: TinkFS unavailable, check /TINKFS.TFS\n");
+    }
     kprintf("vfs: mounted ESP at LBA %lu (%lu sectors)\n",
             (unsigned long)start, (unsigned long)size);
     return true;
@@ -42,6 +46,7 @@ static const char *tinkfs_strip(const char *path) {
         if (path[i] != TINKFS_PREFIX[i]) { return NULL; }
     }
     const char *rest = path + n;
+    if (*rest && *rest != '/') return NULL;
     if (*rest == '/') { rest++; }
     if (*rest == '\0') { rest = ""; }
     return rest;
@@ -88,6 +93,7 @@ void vfs_cat(const char *path) {
         if (size == 0 || ((char *)data)[size - 1] != '\n') {
             kprintf("\n");
         }
+        kfree(data);
         return;
     }
     fat32_cat(path);
@@ -106,7 +112,6 @@ bool vfs_create(const char *path) {
     }
     const char *tfs = tinkfs_strip(path);
     if (tfs != NULL) {
-        if (!tinkfs_ready()) { tinkfs_mount(NULL); }
         return tfs[0] != '\0' ? tinkfs_create(tfs) : false;
     }
     return fat32_create(path);
@@ -118,7 +123,6 @@ bool vfs_write(const char *path, const void *data, uint64_t size) {
     }
     const char *tfs = tinkfs_strip(path);
     if (tfs != NULL) {
-        if (!tinkfs_ready()) { tinkfs_mount(NULL); }
         return tfs[0] != '\0' ? tinkfs_write(tfs, data, size) : false;
     }
     return fat32_write(path, data, size);
@@ -130,7 +134,6 @@ bool vfs_append(const char *path, const void *data, uint64_t size) {
     }
     const char *tfs = tinkfs_strip(path);
     if (tfs != NULL) {
-        if (!tinkfs_ready()) { tinkfs_mount(NULL); }
         return tfs[0] != '\0' ? tinkfs_append(tfs, data, size) : false;
     }
     return fat32_append(path, data, size);
@@ -152,7 +155,6 @@ bool vfs_read_file(const char *path, void **data, uint64_t *size) {
     }
     const char *tfs = tinkfs_strip(path);
     if (tfs != NULL) {
-        if (!tinkfs_ready()) { tinkfs_mount(NULL); }
         return tfs[0] != '\0' ? tinkfs_read(tfs, data, size) : false;
     }
     return fat32_read_file(path, data, size);
