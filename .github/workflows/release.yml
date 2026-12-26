@@ -24,10 +24,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential parted mtools xz-utils
+            build-essential parted mtools xz-utils qemu-system-x86 ovmf python3
 
       - name: Build release artifacts
         run: make dist
+
+      - name: Check kernel, user space and disk persistence
+        run: |
+          make test OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
+
+      - name: Save serial output on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-log
+          path: build/tinkeros.serial.log
 
       - name: Add source tarball and git bundle
         run: scripts/package-release.sh HEAD

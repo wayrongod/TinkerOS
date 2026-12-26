@@ -1,5 +1,7 @@
 # TinkerOS
 
+[wayrongod](https://github.com/wayrongod) · x86_64 · UEFI
+
 [![Release](https://img.shields.io/github/v/release/wayrongod/TinkerOS?sort=semver)](https://github.com/wayrongod/TinkerOS/releases)
 [![License](https://img.shields.io/github/license/wayrongod/TinkerOS)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-x86__64%20UEFI-informational)](#)
@@ -9,12 +11,12 @@
 scratch: its own UEFI loader, kernel, shell, filesystem and preemptive
 process scheduler. No Limine, no GRUB and no `gnu-efi` in the image.
 
-**TinkerOS** — небольшая Unix-подобная ОС для x86_64, которую мы пишем с
+**TinkerOS** — небольшая Unix-подобная ОС для x86_64, которую я пишу с
 нуля: свой UEFI-загрузчик, своё ядро, свой shell. Загрузчик и ядро собраны
 на C и GNU as, без стандартной библиотеки и без чужих boot-компонентов.
 
 ```
-TinkerOS 0.22.0
+TinkerOS 0.23.0
   ==================================================
   a small x86_64 operating system
   GDT, IDT, PIC, PIT, ATA, FAT32, ELF64, processes, user space
@@ -24,6 +26,25 @@ TinkerOS 0.22.0
 
 _Скриншот из QEMU: framebuffer-консоль ядра после загрузки своим
 UEFI-загрузчиком. Виден Tinker-логотип, карта памяти и интерактивный shell._
+
+## Локальная сборка 0.23.0
+
+В этой версии я добавил часы, диагностику и проверку записи на диск через две загрузки QEMU. Для первого запуска рекомендую виртуальную машину с классической платой PC и IDE. У загрузчика и ядра изменился формат boot_info, поэтому используй их из одной сборки.
+
+В консоли ядра попробуй
+
+```text
+diag
+date
+write /tinkfs/note hello
+tfs append note -Tinker
+tfs sync
+cat /tinkfs/note
+```
+
+После повторной загрузки с того же диска команда `cat /tinkfs/note` должна вывести `hello-Tinker`. На диске том хранится в файле `/TINKFS.TFS` внутри FAT32. Перед перезагрузкой или повторным монтированием выполни `tfs sync` и дождись `tinkfs: synced`. Пересборка образа заменяет его содержимое. Для своих данных используй отдельную копию.
+
+Команда `date` показывает время прошивки с поправкой на тики PIT. Часовой пояс берётся как есть, сетевой синхронизации нет.
 
 ## Скачать / Download
 
@@ -55,10 +76,11 @@ xz -dk "tinkeros-$version-x86_64.img.xz"
 
 ```bash
 sudo apt install qemu-system-x86 ovmf
-qemu-system-x86_64 -M q35 -m 2G \
-  -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE.fd,readonly=on \
-  -drive if=pflash,unit=1,format=raw,file=/usr/share/OVMF/OVMF_VARS.fd \
-  -drive file=tinkeros-0.22.0-x86_64.img,format=raw,if=ide \
+cp /usr/share/OVMF/OVMF_VARS_4M.fd ./TinkerVars.fd
+qemu-system-x86_64 -M pc -m 2G -nic none \
+  -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on \
+  -drive if=pflash,unit=1,format=raw,file=./TinkerVars.fd \
+  -drive file=tinkeros-0.23.0-x86_64.img,format=raw,if=ide \
   -boot c
 ```
 
@@ -93,7 +115,7 @@ make backup     # build/dist: образ, ядро, загрузчик, source, 
 [`pre-git-archive`](https://github.com/wayrongod/TinkerOS/releases/tag/pre-git-archive).
 Это исторические артефакты, а не воспроизводимая сборка.
 
-## Что уже работает (0.22.0)
+## Что уже работает (0.23.0)
 
 - [x] Свой UEFI-загрузчик `BOOTX64.EFI` на C + GNU as
 - [x] Свой `struct boot_info` — единственный контракт между загрузчиком и ядром
@@ -187,13 +209,25 @@ make run-headless     # QEMU + OVMF, serial в терминале (ввод то
 стандартной библиотеки и без внешних runtime-зависимостей.
 
 Проверено на QEMU + OVMF: прошивка определяется как `EFI64`,
-загрузчик — `TinkerOS UEFI 0.22.0`, ядро получает карту памяти и
+загрузчик — `TinkerOS UEFI 0.23.0`, ядро получает карту памяти и
 framebuffer, поднимает прерывания, входит в kernel shell и запускает
 user-space shell `/BIN/SH`.
 
 Если QEMU с `-enable-kvm -cpu host` зависает ещё до загрузчика, запускай
 без KVM (как `make run`) или с `-cpu max`: это особенность связки
 OVMF/KVM на некоторых хостах, к ядру отношения не имеет.
+
+## Проверка
+
+`make test-host` запускает тесты календаря и TinkFS на компьютере разработчика.
+`make smoke` дважды загружает временную копию образа и проверяет ответы через COM1.
+`make test` выполняет обе проверки. Нужны Python 3, QEMU, OVMF и инструменты сборки. Пример с установленной прошивкой
+
+```bash
+make test OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd TEST_RAM=512M
+```
+
+В журнале `build/tinkeros.serial.log` остаётся вывод обеих загрузок. Для проверки календаря в тестовой машине я фиксирую дату на 29 февраля 2024 года. Тесты работают на чистом образе сборки.
 
 ## Запись на реальную флешку
 
@@ -202,8 +236,8 @@ OVMF/KVM на некоторых хостах, к ядру отношения н
 > рабочий диск.
 
 ```bash
-xz -dk tinkeros-0.22.0-x86_64.img.xz
-sudo dd if=tinkeros-0.22.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
+xz -dk tinkeros-0.23.0-x86_64.img.xz
+sudo dd if=tinkeros-0.23.0-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Образ — GPT-диск с FAT32 EFI System Partition. UEFI firmware ищет на ней
@@ -225,6 +259,10 @@ info       версия ядра, uptime, память, HHDM
 mem        статистика физического аллокатора
 memtest    выделить, проверить и освободить одну страницу
 heap       статистика кучи ядра (kmalloc/kfree)
+diag       состояние диска, FAT32, TinkFS, таймера и памяти
+date       календарное время прошивки с начала загрузки
+tfs list   список файлов TinkFS
+tfs sync   сохранить изменения на диск
 heaptest   проверить kmalloc/kfree
 disks      информация об ATA-диске
 readsect N прочитать сектор N (hex-дамп)
@@ -434,7 +472,7 @@ TinkerOS/
 - Только UEFI x86_64, без BIOS и без ARM.
 - Ранний direct map покрывает первые 64 ГиБ физической памяти.
 - Физический аллокатор управляет только первыми 4 ГиБ.
-- Файловая система — FAT32 на ESP; своей ФС пока нет.
+- Корень на FAT32, TinkFS v1 на /tinkfs. До 32 файлов, всего 16 КиБ данных, без каталогов и журналирования.
 - Прерывания идут через PIC; APIC/IOAPIC и SMP ещё нет.
 - Планировщик одиноканальный: нет multicore, приоритетов и syscall-блокировок.
 - Процессы изолированы по user PML4, но kernel half общий для всех.

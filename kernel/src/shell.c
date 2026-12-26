@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "ata.h"
+#include "calendar.h"
 #include "console.h"
 #include "elf.h"
 #include "gdt.h"
@@ -30,6 +31,7 @@
 #define SHELL_LINE_SIZE 256
 
 static uint64_t hhdm_offset;
+static struct boot_clock boot_clock;
 
 static int read_character(void) {
     for (;;) {
@@ -103,19 +105,20 @@ static void tinkfs_command(const char *args) {
     while (*cursor != '\0' && *cursor != ' ' && i + 1 < sizeof(name)) {
         name[i++] = *cursor++;
     }
+    if (*cursor && *cursor != ' ') {
+        kprintf("tinkfs: name too long\n");
+        return;
+    }
     name[i] = '\0';
     while (*cursor == ' ') { cursor++; }
 
-    if (!tinkfs_ready()) {
-        tinkfs_mount("/TINKFS.TFS");
-    }
-
-    if (strcmp(action, "format") == 0) {
-        tinkfs_format();
-        kprintf("tinkfs: formatted\n");
-    } else if (strcmp(action, "mount") == 0) {
-        tinkfs_mount(name[0] != '\0' ? name : "/TINKFS.TFS");
-        kprintf("tinkfs: mounted\n");
+    if (strcmp(action, "mount") == 0) {
+        bool ok = tinkfs_mount(name[0] ? name : "/TINKFS.TFS");
+        kprintf(ok ? "tinkfs: mounted\n" : "tinkfs: mount failed\n");
+    } else if (!tinkfs_ready()) {
+        kprintf("tinkfs: not mounted\n");
+    } else if (strcmp(action, "format") == 0) {
+        kprintf(tinkfs_format() ? "tinkfs: formatted\n" : "tinkfs: format failed\n");
     } else if (strcmp(action, "sync") == 0) {
         kprintf(tinkfs_sync() ? "tinkfs: synced\n" : "tinkfs: sync failed\n");
     } else if (strcmp(action, "list") == 0 || action[0] == '\0') {
@@ -127,11 +130,11 @@ static void tinkfs_command(const char *args) {
         }
     } else if (strcmp(action, "write") == 0) {
         if (name[0] == '\0') { kprintf("usage: tinkfs write NAME TEXT\n"); return; }
-        const char *text = cursor;
-        tinkfs_write(name, text, (uint64_t)strlen(text));
-        kprintf(tinkfs_exists(name) ? "tinkfs: wrote %s\n" : "tinkfs: write failed\n", name);
+        bool ok = tinkfs_write(name, cursor, strlen(cursor));
+        kprintf(ok ? "tinkfs: wrote %s\n" : "tinkfs: write failed\n", name);
     } else if (strcmp(action, "append") == 0) {
-        kprintf("tinkfs: append not supported in v1\n");
+        bool ok = tinkfs_append(name, cursor, strlen(cursor));
+        kprintf(ok ? "tinkfs: appended %s\n" : "tinkfs: append failed\n", name);
     } else if (strcmp(action, "cat") == 0) {
         void *data = NULL; uint64_t size = 0;
         if (name[0] == '\0' || !tinkfs_read(name, &data, &size)) {
@@ -139,17 +142,22 @@ static void tinkfs_command(const char *args) {
         }
         for (uint64_t k = 0; k < size; k++) { kprintf("%c", ((char *)data)[k]); }
         if (size == 0 || ((char *)data)[size - 1] != '\n') { kprintf("\n"); }
+        kfree(data);
     } else if (strcmp(action, "rename") == 0 || strcmp(action, "mv") == 0) {
         if (name[0] == '\0' || cursor[0] == '\0') { kprintf("usage: tinkfs rename OLD NEW\n"); return; }
         size_t nl = 0; char newname[TINKFS_NAME_LEN];
         const char *nc = cursor; while (*nc == ' ') nc++;
         while (*nc != '\0' && *nc != ' ' && nl + 1 < sizeof(newname)) { newname[nl++] = *nc++; }
+        if (*nc && *nc != ' ') {
+            kprintf("tinkfs: name too long\n");
+            return;
+        }
         newname[nl] = '\0';
         kprintf(tinkfs_rename(name, newname) ? "tinkfs: renamed\n" : "tinkfs: rename failed\n");
     } else if (strcmp(action, "rm") == 0) {
         kprintf(tinkfs_remove(name) ? "tinkfs: removed\n" : "tinkfs: rm failed\n");
     } else {
-        kprintf("usage: tinkfs format|mount|sync|list|write NAME TEXT|cat NAME|rename OLD NEW|rm NAME\n");
+        kprintf("usage: tinkfs format|mount|sync|list|write NAME TEXT|append NAME TEXT|cat NAME|rename OLD NEW|rm NAME\n");
     }
 }
 
@@ -196,6 +204,9 @@ static void print_help(void) {
     kprintf("  heap       kernel heap statistics\n");
     kprintf("  heaptest   exercise kmalloc/kfree\n");
     kprintf("  logo       draw the Tinker mascot\n");
+    kprintf("  date       firmware time plus uptime\n");
+    kprintf("  diag       check storage, memory and system timer\n");
+    kprintf("  tinkfs     list files on /tinkfs (tinkfs sync saves changes)\n");
     kprintf("  uptime     time since boot\n");
     kprintf("  echo TEXT  print TEXT\n");
     kprintf("  clear      clear the screen\n");
@@ -267,6 +278,9 @@ static void print_heap(void) {
 }
 
 static void heap_test(void) {
+    uint64_t used_before = 0;
+    heap_stats(NULL, &used_before, NULL, NULL);
+
     void *a = kmalloc(64);
     void *b = kmalloc(1024);
     void *c = kmalloc(4096);
@@ -293,9 +307,6 @@ static void heap_test(void) {
         return;
     }
 
-    uint64_t used_before = 0;
-    heap_stats(NULL, &used_before, NULL, NULL);
-
     kfree(b);
     kfree(a);
     kfree(c);
@@ -303,9 +314,9 @@ static void heap_test(void) {
     uint64_t used_after = 0;
     heap_stats(NULL, &used_after, NULL, NULL);
 
-    if (used_after != 0) {
-        kprintf("heaptest: leak, %lu bytes still used\n",
-                (unsigned long)used_after);
+    if (used_after != used_before) {
+        kprintf("heaptest: expected %lu bytes in use, found %lu\n",
+                (unsigned long)used_before, (unsigned long)used_after);
         return;
     }
 
@@ -584,6 +595,25 @@ static void execute_command(char *line) {
         heap_test();
     } else if (strcmp(command, "logo") == 0) {
         logo_draw();
+    } else if (strcmp(command, "date") == 0) {
+        char text[20];
+        if (calendar_format(boot_clock, timer_uptime_seconds(), text)) {
+            kprintf("%s (firmware clock)\n", text);
+        } else {
+            kprintf("date: firmware clock unavailable\n");
+        }
+    } else if (strcmp(command, "diag") == 0) {
+        uint64_t total, used, free, count;
+        heap_stats(&total, &used, &free, &count);
+        kprintf("TinkerOS %s | kernel diagnostics\n", TINKEROS_VERSION);
+        kprintf("PIT: %lu ticks at %u Hz\n", (unsigned long)timer_ticks(), TIMER_HZ);
+        kprintf("RAM: %lu MiB free, heap: %lu of %lu KiB used\n",
+                (unsigned long)(pmm_free_pages() * PMM_PAGE_SIZE / MIB),
+                (unsigned long)(used / 1024), (unsigned long)(total / 1024));
+        kprintf("ATA: %s | FAT32: %s | TinkFS: %s\n",
+                ata_present() ? "online" : "missing",
+                vfs_ready() ? "mounted" : "offline",
+                tinkfs_ready() ? "mounted" : "offline");
     } else if (strcmp(command, "uptime") == 0) {
         kprintf("up %lu s (%lu ticks)\n",
                 (unsigned long)timer_uptime_seconds(),
@@ -610,6 +640,7 @@ static void execute_command(char *line) {
 
 void shell_init(const struct boot_info *info) {
     hhdm_offset = info->hhdm_offset;
+    boot_clock = info->clock;
 }
 
 void shell_run(void) {

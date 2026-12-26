@@ -13,6 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Own filesystem, installer and framebuffer GUI.
 - Signals, COW fork and separate coreutils binaries.
 
+## [0.23.0] - 2026-12-27
+
+### Added
+
+- Kernel shell commands `date` and `diag`. Boot protocol v2 passes the firmware clock to the kernel.
+- Host tests for calendar and storage. Two QEMU boots test the serial console, user programs, pipes and persisted files.
+- Automatic mounting of /TINKFS.TFS. Run `tfs sync` to persist changes.
+
+### Fixed
+
+- Support TinkFS append in the shell and free file buffers after printing.
+- Keep existing data on failed TinkFS allocation. Delay freeing replaced FAT32 clusters until the directory entry is written.
+- Use the ESP length for formatting, preserve backup GPT metadata and report the partition length in sectors.
+- Compare heap usage against the pre-test baseline. Accept CR, LF and CRLF on COM1.
+
 ## [0.22.0] - 2026-12-05
 
 ### Added
@@ -447,7 +462,8 @@ self-contained. Limine was removed and replaced by `BOOTX64.EFI`, the kernel
 moved to the higher half, and the first framebuffer console, `kprintf`,
 GPT/ESP image builder and QEMU run targets appeared.
 
-[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/wayrongod/TinkerOS/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/wayrongod/TinkerOS/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/wayrongod/TinkerOS/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/wayrongod/TinkerOS/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/wayrongod/TinkerOS/compare/v0.19.0...v0.20.0

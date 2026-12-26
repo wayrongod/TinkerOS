@@ -46,5 +46,11 @@ int serial_trygetc(void) {
     if ((inb(COM1 + 5) & 0x01) == 0) {
         return -1;
     }
-    return (int)inb(COM1);
+    // A terminal sends CR for Enter. A script usually sends LF or CRLF.
+    static int after_cr;
+    int ch = inb(COM1);
+    int skip_lf = after_cr && ch == '\n';
+    after_cr = ch == '\r';
+    if (skip_lf) return -1;
+    return after_cr ? '\n' : ch;
 }

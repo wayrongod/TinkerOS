@@ -44,6 +44,7 @@ USER_COW    := $(BUILD_DIR)/user-cowtest.elf
 USER_POLL   := $(BUILD_DIR)/user-polltest.elf
 
 USER_CFLAGS := \
+    -ffile-prefix-map=$(CURDIR)=. \
     -std=gnu11 -O2 -g \
     -Wall -Wextra \
     -ffreestanding -fno-builtin -fno-stack-protector \
@@ -65,6 +66,7 @@ OVMF_TARBALL := vendor/edk2-ovmf-bins.tar.gz
 OVMF_URL     := https://github.com/osdev0/edk2-ovmf-stable-bins/releases/latest/download/edk2-ovmf-bins.tar.gz
 
 KERNEL_CFLAGS := \
+    -ffile-prefix-map=$(CURDIR)=. \
     -std=gnu11 -O2 -g \
     -Wall -Wextra \
     -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing \
@@ -77,6 +79,7 @@ KERNEL_CFLAGS := \
     -I include -I kernel/src
 
 LOADER_CFLAGS := \
+    -ffile-prefix-map=$(CURDIR)=. \
     -std=gnu11 -O2 -g \
     -Wall -Wextra \
     -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing \
@@ -100,6 +103,7 @@ KERNEL_LDFLAGS := \
     -Wl,-T,kernel/linker.ld
 
 LOADER_LDFLAGS := \
+    --no-insert-timestamp \
     -nostdlib -m i386pep \
     --subsystem 10 \
     --enable-reloc-section \
@@ -142,7 +146,7 @@ $(KERNEL): $(KERNEL_OBJECTS) kernel/linker.ld
 	$(CC) $(KERNEL_LDFLAGS) $(KERNEL_OBJECTS) -o $@
 	@echo "  KERNEL  $@"
 
-$(OBJ_DIR)/%.c.o: kernel/src/%.c
+$(OBJ_DIR)/%.c.o: kernel/src/%.c VERSION
 	@mkdir -p $(dir $@)
 	$(CC) $(KERNEL_CFLAGS) $(CPPFLAGS) -c $< -o $@
 
@@ -155,7 +159,7 @@ $(LOADER): $(LOADER_OBJECTS)
 	$(LD) $(LOADER_LDFLAGS) $(LOADER_OBJECTS) -o $@
 	@echo "  LOADER  $@"
 
-$(LOADER_OBJ_DIR)/%.c.o: loader/%.c
+$(LOADER_OBJ_DIR)/%.c.o: loader/%.c VERSION
 	@mkdir -p $(dir $@)
 	$(CC) $(LOADER_CFLAGS) $(CPPFLAGS) -c $< -o $@
 
@@ -203,7 +207,7 @@ $(USER_POLL): user/polltest.c user/libc.h $(USER_LIBC) $(USER_CRT0)
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) $(USER_LDFLAGS) -o $@ user/polltest.c $(USER_LIBC) $(USER_CRT0)
 
-$(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK) $(USER_PIPE) $(USER_SIG) $(USER_COW) $(USER_POLL)
+$(IMAGE): Makefile $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK) $(USER_PIPE) $(USER_SIG) $(USER_COW) $(USER_POLL)
 	@command -v parted >/dev/null 2>&1 || { \
 		echo "error: parted not found. Install it with:"; \
 		echo "  sudo apt install parted mtools"; \
@@ -217,7 +221,7 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK)
 	parted -s $@ mklabel gpt \
 		mkpart ESP fat32 1MiB 100% \
 		set 1 esp on
-	mformat -i $(IMAGE)@@1M -F -v TINKEROS ::
+	mformat -i $(IMAGE)@@1M -T $$(( $$(stat -c %s $(IMAGE)) / 512 - 2048 - 33 )) -F -v TINKEROS ::
 	mmd -i $(IMAGE)@@1M ::/EFI ::/EFI/BOOT ::/EFI/TINKEROS
 	mcopy -i $(IMAGE)@@1M $(LOADER) ::/EFI/BOOT/BOOTX64.EFI
 	mcopy -i $(IMAGE)@@1M $(KERNEL) ::/EFI/TINKEROS/KERNEL.ELF
@@ -249,6 +253,8 @@ $(IMAGE): $(LOADER) $(KERNEL) $(USER_HELLO) $(USER_SH) $(USER_CORE) $(USER_FORK)
 	printf 'Hello from tink package\n' > $(BUILD_DIR)/pkg-hello.txt
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-meta.txt ::/REPO/hello/META
 	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/pkg-hello.txt ::/REPO/hello/hello.txt
+	: > $(BUILD_DIR)/empty.tfs
+	mcopy -i $(IMAGE)@@1M $(BUILD_DIR)/empty.tfs ::/TINKFS.TFS
 	@echo "  IMAGE   $@"
 
 dist: $(IMAGE)
@@ -286,26 +292,26 @@ $(OVMF_DIR)/.extracted: $(OVMF_TARBALL)
 		edk2-ovmf-bins/ovmf-vars-x86_64.fd
 	touch $@
 
-run: $(IMAGE) $(OVMF_DIR)/.extracted
+run: $(IMAGE)
 	@command -v qemu-system-x86_64 >/dev/null 2>&1 || { \
 		echo "error: qemu-system-x86_64 not found. Install it with:"; \
 		echo "  sudo apt install qemu-system-x86 qemu-system-gui"; \
 		exit 1; }
-	cp $(OVMF_DIR)/ovmf-vars-x86_64.fd $(BUILD_DIR)/OVMF_VARS.fd
+	cp "$(OVMF_VARS)" $(BUILD_DIR)/OVMF_VARS.fd
 	qemu-system-x86_64 -M pc -m 2G \
-		-drive if=pflash,unit=0,format=raw,file=$(OVMF_DIR)/ovmf-code-x86_64.fd,readonly=on \
+		-drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
 		-drive if=pflash,unit=1,format=raw,file=$(BUILD_DIR)/OVMF_VARS.fd \
 		-drive file=$(IMAGE),format=raw,if=ide \
 		-boot c -serial stdio -display gtk
 
-run-headless: $(IMAGE) $(OVMF_DIR)/.extracted
+run-headless: $(IMAGE)
 	@command -v qemu-system-x86_64 >/dev/null 2>&1 || { \
 		echo "error: qemu-system-x86_64 not found. Install it with:"; \
 		echo "  sudo apt install qemu-system-x86"; \
 		exit 1; }
-	cp $(OVMF_DIR)/ovmf-vars-x86_64.fd $(BUILD_DIR)/OVMF_VARS.fd
+	cp "$(OVMF_VARS)" $(BUILD_DIR)/OVMF_VARS.fd
 	qemu-system-x86_64 -M pc -m 2G \
-		-drive if=pflash,unit=0,format=raw,file=$(OVMF_DIR)/ovmf-code-x86_64.fd,readonly=on \
+		-drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
 		-drive if=pflash,unit=1,format=raw,file=$(BUILD_DIR)/OVMF_VARS.fd \
 		-drive file=$(IMAGE),format=raw,if=ide \
 		-boot c -serial stdio -display none
@@ -331,7 +337,31 @@ help:
 	@echo "  make backup      dist + source tarball + git bundle + checksums"
 	@echo "  make run         boot the image in QEMU (UEFI/OVMF, window)"
 	@echo "  make run-headless boot the image in QEMU (UEFI/OVMF, serial only)"
+	@echo "  make test        calendar, TinkFS and two QEMU boots on a disposable disk"
+	@echo "  make test-host   calendar and TinkFS tests without QEMU"
 	@echo "  make clean       remove build artifacts"
 	@echo "  make distclean   also remove downloaded OVMF"
 
 -include $(KERNEL_DEPS) $(LOADER_DEPS)
+
+# A system OVMF pair can be used without downloading firmware.
+OVMF_CODE ?= $(OVMF_DIR)/ovmf-code-x86_64.fd
+OVMF_VARS ?= $(OVMF_DIR)/ovmf-vars-x86_64.fd
+TEST_RAM ?= 512M
+
+.PHONY: smoke
+ifeq ($(OVMF_CODE),$(OVMF_DIR)/ovmf-code-x86_64.fd)
+smoke run run-headless: $(OVMF_DIR)/.extracted
+endif
+smoke: $(IMAGE)
+	python3 scripts/smoke.py "$(IMAGE)" "$(OVMF_CODE)" "$(OVMF_VARS)" "$(VERSION)" --ram "$(TEST_RAM)"
+
+.PHONY: test test-host
+test: test-host smoke
+
+test-host:
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -std=c11 -Wall -Wextra -Werror -Iinclude -iquote kernel/src tests/calendar.c kernel/src/calendar.c -o $(BUILD_DIR)/test-calendar
+	$(BUILD_DIR)/test-calendar
+	$(CC) -std=c11 -Wall -Wextra -Werror -Iinclude -iquote kernel/src tests/storage.c kernel/src/tinkfs.c -o $(BUILD_DIR)/test-storage
+	$(BUILD_DIR)/test-storage

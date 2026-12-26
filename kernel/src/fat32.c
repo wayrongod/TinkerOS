@@ -801,12 +801,7 @@ bool fat32_write(const char *path, const void *data, uint64_t size) {
         return false;
     }
 
-    if (found) {
-        free_chain(old_cluster);
-    } else {
-        
-    }
-
+    // Keep the old contents until the replacement entry is on disk.
     uint32_t new_cluster = 0;
     if (size > 0) {
         uint32_t clusters_needed = (uint32_t)((size + cluster_size - 1) / cluster_size);
@@ -836,6 +831,11 @@ bool fat32_write(const char *path, const void *data, uint64_t size) {
         return false;
     }
     uint8_t *entry = buf + slot_offset;
+    if (found && (entry[11] & 0x10)) {
+        kfree(buf);
+        if (new_cluster) free_chain(new_cluster);
+        return false;
+    }
     if (!found) {
         memset(entry, 0, 32);
         to_short_name(name, (char *)entry);
@@ -853,6 +853,9 @@ bool fat32_write(const char *path, const void *data, uint64_t size) {
             free_chain(new_cluster);
         }
         return false;
+    }
+    if (found && old_cluster >= 2) {
+        free_chain(old_cluster);
     }
     return true;
 }

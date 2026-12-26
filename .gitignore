@@ -5,3 +5,4 @@ vendor/
 *.hdd
 *.efi
 compile_commands.json
+local-state/
