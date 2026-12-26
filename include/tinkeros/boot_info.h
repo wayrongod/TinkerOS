@@ -6,7 +6,7 @@
 
 
 #define TINKEROS_BOOT_MAGIC   0x534f52454b4e4954ULL 
-#define TINKEROS_BOOT_VERSION 1u
+#define TINKEROS_BOOT_VERSION 2u
 
 #define TINKEROS_HHDM_BASE    0xffff800000000000ULL
 #define TINKEROS_MAX_MEMMAP   256u
@@ -54,6 +54,11 @@ struct boot_framebuffer {
     uint8_t reserved[5];
 };
 
+struct boot_clock {
+    uint16_t year;
+    uint8_t month, day, hour, minute, second;
+};
+
 struct boot_info {
     uint64_t magic;
     uint32_t version;
@@ -82,6 +87,7 @@ struct boot_info {
     struct boot_memory_entry memory_map[TINKEROS_MAX_MEMMAP];
 
     uint64_t boot_stack_top;
+    struct boot_clock clock;
 };
 
 #endif
