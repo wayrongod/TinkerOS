@@ -10,16 +10,28 @@ static void on_sigint(int sig) {
     got_signal = sig;
 }
 
+// Delivery happens on a user-mode timer tick. Wait for the handler, not
+// a fixed number of instructions. The QEMU harness bounds the whole test.
+static void await_termination(int sig) {
+    if (sys_kill((int)sys_getpid(), sig) < 0) {
+        sys_exit(1);
+    }
+    for (;;) {
+        __asm__ volatile ("pause");
+    }
+}
+
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
 
-    sys_signal(SIGINT, on_sigint);
-    int pid = (int)sys_getpid();
-    got_signal = 0;
-    sys_kill(pid, SIGINT);
-
-    for (volatile long i = 0; i < 4000000; i++) {
+    if (sys_signal(SIGINT, on_sigint) < 0 ||
+        sys_kill((int)sys_getpid(), SIGINT) < 0) {
+        puts("sigtest: SIGINT setup failed");
+        return 1;
+    }
+    while (!got_signal) {
+        __asm__ volatile ("pause");
     }
 
     if (got_signal != SIGINT) {
@@ -29,11 +41,9 @@ int main(int argc, char **argv) {
     puts("sigtest: SIGINT handler called and restored");
 
     long child = sys_fork();
+    if (child < 0) return 1;
     if (child == 0) {
-        sys_kill((int)sys_getpid(), SIGTERM);
-        for (volatile long i = 0; i < 4000000; i++) {
-        }
-        sys_exit(0);
+        await_termination(SIGTERM);
     }
 
     int status = -1;
@@ -52,15 +62,13 @@ int main(int argc, char **argv) {
     }
 
     long child2 = sys_fork();
+    if (child2 < 0) return 1;
     if (child2 == 0) {
-        sys_kill((int)sys_getpid(), SIGKILL);
-        for (volatile long i = 0; i < 4000000; i++) {
-        }
-        sys_exit(0);
+        await_termination(SIGKILL);
     }
 
     int status2 = -1;
-    sys_waitpid((int)child2, &status2, 0);
+    if (sys_waitpid((int)child2, &status2, 0) < 0) return 1;
     if (status2 == 128 + SIGKILL) {
         puts("sigtest: SIGKILL status 137");
     } else {
